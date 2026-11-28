@@ -65,7 +65,9 @@ on every run and nothing would hit; the contents stay the same until the compile
   is cached. Debug builds also need their debug info in the objects, `/Z7`, which
   `CMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded` gives with CMake 3.25 or later; ccache can't
   cache `/Zi`, whose compiles all write to one shared PDB. The linker still writes a PDB.
-  `ccache-wrappers` has no effect there, as ccache ships no wrappers for Windows.
+  `ccache-wrappers` has no effect there, as ccache ships no wrappers for Windows. MSVC records
+  the source path in each object, so ccache hashes the build directory too: keep it the same
+  from run to run, as a preset's fixed `binaryDir` does.
 
 When a build fills `ccache-max-size`, ccache evicts entries as it goes and the saved cache
 holds only the end of the build, so the next run misses on the rest. The stats step then
