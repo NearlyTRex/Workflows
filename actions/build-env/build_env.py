@@ -6,15 +6,17 @@ runs on every runner.
 PARALLEL=true   build on every core: CMAKE_BUILD_PARALLEL_LEVEL, and MAKEFLAGS=-j off Windows
                 (nmake reads MAKEFLAGS too, and rejects -j). A value the caller already set is
                 left alone.
-CCACHE=true     route compilers through ccache (Linux and macOS) by CMake's launcher variables.
-                ccache knows the compiler by its contents, which survive ccache and the
-                toolchain being reinstalled on every runner but change with a new compiler.
+CCACHE=true     route compilers through ccache (Linux, macOS and Windows) by CMake's launcher
+                variables, which the Ninja and Makefile generators honour and the Visual Studio
+                ones ignore. ccache knows the compiler by its contents, which survive ccache and
+                the toolchain being reinstalled on every runner but change with a new compiler.
                 CCACHE_BASEDIR makes paths relative, so a hit doesn't depend on where the runner
                 checked out. Uses CCACHE_DIR, MAX_SIZE and SLOPPINESS.
 WRAPPERS=true   with CCACHE, also put ccache's compiler-named wrappers first on PATH, for build
                 systems that call compilers by name (CCACHE_WRAPPERS, default /usr/lib/ccache on
-                Linux, Homebrew's libexec on macOS). Not for CMake: it finds the wrapper as its
-                compiler, and ccache then knows the compiler by its own binary instead.
+                Linux, Homebrew's libexec on macOS; ccache has none on Windows). Not for CMake: it
+                finds the wrapper as its compiler, and ccache then knows the compiler by its own
+                binary instead.
 TOOLS=DIR       put ci-phase, ci-clang-tidy, ci-cpp-coverage and ci-msix on PATH: bash launchers
                 in $RUNNER_TEMP/ci-tools that run DIR/ci_phase.py, DIR/ci_clang_tidy.py,
                 DIR/ci_cpp_coverage.py and DIR/ci_msix.py with this Python, and on Windows
@@ -27,9 +29,10 @@ from pathlib import Path
 
 TOOLS = ("ci_phase", "ci_clang_tidy", "ci_cpp_coverage", "ci_msix")
 
-# Where each runner's ccache keeps its compiler-named wrappers. On macOS the
-# action passes CCACHE_WRAPPERS from `brew --prefix`; this is Apple silicon's.
-CCACHE_WRAPPERS = {"Linux": "/usr/lib/ccache", "macOS": "/opt/homebrew/opt/ccache/libexec"}
+# The runners ccache is set up on, and where each one's ccache keeps its
+# compiler-named wrappers. On macOS the action passes CCACHE_WRAPPERS from
+# `brew --prefix`; this is Apple silicon's. Windows' ccache ships none.
+CCACHE_WRAPPERS = {"Linux": "/usr/lib/ccache", "macOS": "/opt/homebrew/opt/ccache/libexec", "Windows": None}
 
 
 def append(env, variable, lines):
@@ -68,10 +71,10 @@ def set_parallel(env):
 
 
 def set_ccache(env):
-    """Export ccache's settings and CMake's launchers, and its wrappers if asked; Linux and macOS only."""
+    """Export ccache's settings and CMake's launchers, and its wrappers if asked; Linux, macOS and Windows."""
     runner = env.get("RUNNER_OS")
     if runner not in CCACHE_WRAPPERS:
-        print(f"ccache is set up on Linux and macOS runners only; not on {runner or 'this runner'}")
+        print(f"ccache is set up on Linux, macOS and Windows runners only; not on {runner or 'this runner'}")
         return
     append(env, "GITHUB_ENV", [
         f"CCACHE_DIR={env['CCACHE_DIR']}",
@@ -87,7 +90,12 @@ def set_ccache(env):
         "CMAKE_CXX_COMPILER_LAUNCHER=ccache",
     ])
     if env.get("WRAPPERS") == "true":
-        append(env, "GITHUB_PATH", [env.get("CCACHE_WRAPPERS") or CCACHE_WRAPPERS[runner]])
+        wrappers = env.get("CCACHE_WRAPPERS") or CCACHE_WRAPPERS[runner]
+        if wrappers:
+            append(env, "GITHUB_PATH", [wrappers])
+        else:
+            print(f"::warning title=No ccache wrappers::ccache has no compiler-named wrappers on {runner}; "
+                  "ccache-wrappers is ignored there, and CMake's launcher still routes compiles through ccache")
     print(f"ccache: {env['CCACHE_DIR']}, up to {env['MAX_SIZE']}, sloppiness {env['SLOPPINESS']}")
 
 

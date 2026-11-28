@@ -88,11 +88,27 @@ def test_ccache_wrappers_can_be_elsewhere(tmp_path, capsys, os_name):
     assert path == ["/opt/ccache"]
 
 
-@pytest.mark.parametrize("os_name,named", [("Windows", "Windows"), ("", "this runner")])
-def test_ccache_is_skipped_off_linux_and_macos(tmp_path, capsys, os_name, named):
-    env, path, out = run(tmp_path, capsys, RUNNER_OS=os_name, **CCACHE)
+def test_ccache_on_windows_uses_the_launcher_too(tmp_path, capsys):
+    env, path, out = run(tmp_path, capsys, RUNNER_OS="Windows", GITHUB_WORKSPACE="D:\\a\\app\\app", **CCACHE)
+    assert env == {
+        "CCACHE_DIR": "/tmp/cc", "CCACHE_BASEDIR": "D:\\a\\app\\app", "CCACHE_MAXSIZE": "1G",
+        "CCACHE_SLOPPINESS": "time_macros", "CCACHE_COMPRESS": "true", "CCACHE_COMPILERCHECK": "content",
+        "CMAKE_C_COMPILER_LAUNCHER": "ccache", "CMAKE_CXX_COMPILER_LAUNCHER": "ccache",
+    }
+    assert path == [] and "::warning" not in out
+
+
+def test_ccache_wrappers_are_ignored_on_windows_with_a_warning(tmp_path, capsys):
+    env, path, out = run(tmp_path, capsys, RUNNER_OS="Windows", WRAPPERS="true", **CCACHE)
+    assert env["CMAKE_CXX_COMPILER_LAUNCHER"] == "ccache"
+    assert path == []
+    assert "::warning title=No ccache wrappers::ccache has no compiler-named wrappers on Windows" in out
+
+
+def test_ccache_is_skipped_on_an_unknown_runner(tmp_path, capsys):
+    env, path, out = run(tmp_path, capsys, RUNNER_OS="", **CCACHE)
     assert env == {} and path == []
-    assert f"Linux and macOS runners only; not on {named}" in out
+    assert "Linux, macOS and Windows runners only; not on this runner" in out
 
 
 def test_tools_are_put_on_path(tmp_path, capsys):

@@ -136,14 +136,18 @@ on:
       ccache:
         description: >-
           Install ccache, route CMake's compilers through it with CMake's launcher, and keep its
-          cache between runs, so a build recompiles only what changed. Linux and macOS runners.
+          cache between runs, so a build recompiles only what changed. Linux, macOS and Windows
+          runners. On Windows, build with Ninja or Makefiles, as the Visual Studio generators
+          ignore the launcher, and with debug info in the objects (/Z7, CMake's
+          CMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded), as ccache can't cache /Zi.
         type: boolean
         default: false
       ccache-wrappers:
         description: >-
           With ccache, also put ccache's compiler-named wrappers first on PATH, for build systems
-          other than CMake that call compilers by name. Not for CMake builds: CMake then finds a
-          wrapper as its compiler, and ccache knows the compiler by its own binary instead
+          other than CMake that call compilers by name; Linux and macOS, as ccache has none on
+          Windows. Not for CMake builds: CMake then finds a wrapper as its compiler, and ccache
+          knows the compiler by its own binary instead
         type: boolean
         default: false
       ccache-max-size:
@@ -363,8 +367,7 @@ jobs:
           path: ${{ inputs.cache-paths }}
           key: cpp-build-${{ runner.os }}-${{ inputs.cache-key || inputs.artifact }}-${{ hashFiles(inputs.cache-key-files || 'CMakeLists.txt') }}
 
-      # Parallel jobs on every core, and ccache on Linux and macOS runners: see
-      # actions/build-env.
+      # Parallel jobs on every core, and ccache: see actions/build-env.
       - name: Build environment
         uses: $/actions/build-env
         with:
@@ -381,7 +384,7 @@ jobs:
       # ends the name, so a cache named foo never restores one named foo-bar.
       - name: Restore ccache
         id: ccache
-        if: inputs.ccache && (runner.os == 'Linux' || runner.os == 'macOS')
+        if: inputs.ccache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/ccache

@@ -3,7 +3,7 @@ description: >-
   Prints ccache's statistics for the build, broken down by why a call couldn't
   be cached, and warns when the cache ran out of room during the build: ccache
   then evicted entries as it went, so the next run recompiles them. See
-  ccache_stats.py. Linux runners only, as ccache is.
+  ccache_stats.py. Linux, macOS and Windows runners, as ccache is.
 
 runs:
   using: composite
@@ -11,4 +11,7 @@ runs:
     - shell: bash
       env:
         SCRIPT: ${{ github.action_path }}/ccache_stats.py
-      run: python3 "$SCRIPT"
+      # The runner's own Python. On Windows python3 can be the Microsoft Store stub.
+      run: |
+        if [ "$RUNNER_OS" = Windows ]; then python="python"; else python="python3"; fi
+        "$python" "$SCRIPT"
