@@ -42,7 +42,7 @@ build:
 Builds use every core: `parallel` sets `CMAKE_BUILD_PARALLEL_LEVEL`, and `MAKEFLAGS=-j` off
 Windows, where plain `make` would otherwise run one job at a time.
 
-With `ccache: true` on Linux and macOS runners, it also installs ccache and routes CMake's
+With `ccache: true` on Linux, macOS and Windows runners, it also installs ccache and routes CMake's
 compilers through it with CMake's launcher setting, so a build only recompiles what changed
 since the last run. Each run saves its ccache under a new key and the next restores the newest
 one, so the cache follows the code, and the hit rate is printed after the build. A failed or
@@ -60,6 +60,12 @@ on every run and nothing would hit; the contents stay the same until the compile
   every Homebrew install and never hits.
 - **macOS:** `/usr/bin/clang` is a small trampoline into Xcode that stays the same when Xcode
   changes. Name the compiler `xcrun --find` gives, so ccache sees the real one.
+- **Windows:** ccache's own Windows build is installed, pinned by sha256. Build with Ninja and
+  `msvc: true` (or clang-cl): the Visual Studio generators ignore CMake's launcher, so nothing
+  is cached. Debug builds also need their debug info in the objects, `/Z7`, which
+  `CMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded` gives with CMake 3.25 or later; ccache can't
+  cache `/Zi`, whose compiles all write to one shared PDB. The linker still writes a PDB.
+  `ccache-wrappers` has no effect there, as ccache ships no wrappers for Windows.
 
 When a build fills `ccache-max-size`, ccache evicts entries as it goes and the saved cache
 holds only the end of the build, so the next run misses on the rest. The stats step then

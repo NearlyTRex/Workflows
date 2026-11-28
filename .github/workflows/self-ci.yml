@@ -124,19 +124,32 @@ jobs:
       # Ninja rather than the Visual Studio generator on Windows, so the build
       # only works if the MSVC setup really put cl.exe on PATH.
       msvc: ${{ matrix.os == 'windows-latest' }}
-      # Linux only; the Windows leg checks it is skipped cleanly.
+      # On both runners: the build below checks that ccache really caches,
+      # with MSVC on Windows as with gcc on Linux.
       ccache: true
       cache-key: fixture-cpp
-      # Skipped on Windows, like ccache.
+      # Skipped on Windows.
       apt-packages: clang clang-tidy llvm
       rolling-cache-paths: .tidy-cache
       # ci-phase on both runners, so its launcher is tested on Windows too.
+      # The fixture is built a second time in a fresh directory, which must find
+      # every compile in the ccache the first build filled or restored: no new
+      # misses, and a hit for each of its two sources, as a compile ccache
+      # refuses, such as MSVC's /Zi, counts as neither.
       # ci-clang-tidy runs twice on Linux: the second run must find every file
       # in the cache it just filled. Linux also builds the fixture with clang's
       # coverage instrumentation for ci-cpp-coverage.
       build-command: |
         ci-phase Configure cmake -S tests/fixtures/cpp-app -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
         ci-phase Build cmake --build build --parallel
+        stat() { ccache --print-stats | awk -F '\t' -v names="$*" \
+          'BEGIN { split(names, wanted, " "); for (i in wanted) want[wanted[i]] = 1 }
+           $1 in want { total += $2 } END { print total + 0 }'; }
+        misses=$(stat cache_miss) hits=$(stat direct_cache_hit preprocessed_cache_hit)
+        cmake -S tests/fixtures/cpp-app -B build-again -G Ninja -DCMAKE_BUILD_TYPE=Release
+        ci-phase "Build (from ccache)" cmake --build build-again --parallel
+        test "$(stat cache_miss)" = "$misses"
+        test "$(stat direct_cache_hit preprocessed_cache_hit)" -ge $((hits + 2))
         if [ "$RUNNER_OS" = Linux ]; then
           ci-phase Tidy ci-clang-tidy -p build --cache-dir .tidy-cache
           ci-clang-tidy -p build --cache-dir .tidy-cache | tee tidy.log

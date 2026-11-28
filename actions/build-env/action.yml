@@ -1,8 +1,8 @@
 name: Build environment
 description: >-
   Sets up the environment for a C/C++ build: parallel jobs on every core,
-  optionally ccache (Linux and macOS runners), and the ci-phase, ci-clang-tidy,
-  ci-cpp-coverage and ci-msix commands on PATH. See build_env.py.
+  optionally ccache, and the ci-phase, ci-clang-tidy, ci-cpp-coverage and ci-msix
+  commands on PATH. See build_env.py, and install_ccache.py for Windows.
 
 inputs:
   parallel:
@@ -42,6 +42,15 @@ runs:
       run: |
         brew install ccache
         echo "wrappers=$(brew --prefix)/opt/ccache/libexec" >> "$GITHUB_OUTPUT"
+
+    # Windows runners have no ccache, and no package manager that pins one, so
+    # this is ccache's own build, checked against the sha256 pinned there.
+    - name: Install ccache (Windows)
+      if: inputs.ccache == 'true' && runner.os == 'Windows'
+      shell: bash
+      env:
+        SCRIPT: ${{ github.action_path }}/install_ccache.py
+      run: python "$SCRIPT"
 
     - name: Export the build environment
       shell: bash
