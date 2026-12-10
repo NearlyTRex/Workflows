@@ -89,9 +89,9 @@ pytest==9.2.0 \
     # via
     #   -r requirements-dev.in
     #   pytest-testrex
-pytest-testrex==0.1.7 \
-    --hash=sha256:0b02bd5b763650571996ae501c300b848c4850a35305607d28a432732ea47033 \
-    --hash=sha256:a9ac2c523ae138c36b276b81840a9372a0b77194e252393e902dfab81727efe1
+pytest-testrex==0.1.13 \
+    --hash=sha256:2616ab86f42cf06a489d2963d262b807a2771755bf94a35baf7dded6754c41c0 \
+    --hash=sha256:89c7a5c57e3e039ea3c6c7fcc50e4a68df0591aa8bacfed67449cb0b7777752a
     # via -r requirements-dev.in
 tomlkit==0.15.2 \
     --hash=sha256:05562412163a3037b94497385fb7f9204c637bc605af7a48199e41cf2272f437 \
