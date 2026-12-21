@@ -98,6 +98,20 @@ jobs:
       health-url: http://127.0.0.1:8000/
       commands: curl -sf http://127.0.0.1:8000/ | grep -q "Directory listing"
 
+  # The site is built from a fixture, checked and uploaded, but not deployed:
+  # this repo has no Pages site. The deploy job's permissions are still granted,
+  # since GitHub checks a called workflow's jobs against them before any runs.
+  pages:
+    name: Pages
+    uses: $/.github/workflows/pages.yml
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    with:
+      build-command: cp -r tests/fixtures/site _site
+      deploy: false
+
   installer:
     name: Installer
     uses: $/.github/workflows/inno-setup.yml

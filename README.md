@@ -46,7 +46,7 @@ page lists the inputs, their defaults and the permissions.
 | [Xbox homebrew](docs/homebrew/xbox.md) | `cpp-build` with `msvc-uwp` | MSVC for UWP apps in Dev Mode, and `ci-msix` to package and sign them |
 | [Compose](docs/compose.md) | `compose-test` | Starts a Compose stack, waits for it to be healthy, and tests it |
 | [Releases](docs/releases.md) | `prepare-release`, `release-check`, `release`, `attest` | Version bumps by pull request, tagging, assets, checksums and provenance |
-| [Automation](docs/automation.md) | `scheduled-update`, `license-year` | Pull requests for regenerated data and the license year |
+| [Automation](docs/automation.md) | `scheduled-update`, `license-year`, `pages` | Pull requests for regenerated data and the license year; a static site published with GitHub Pages |
 
 [Development](docs/development.md) covers how the workflows and actions fit together, and working
 on this repo.

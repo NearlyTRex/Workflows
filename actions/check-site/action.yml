@@ -1,0 +1,18 @@
+name: Check site
+description: >-
+  Fails when the directory a Pages site is built into is missing, has no
+  index.html, or is over GitHub Pages' 1 GB limit. See check_site.py.
+
+inputs:
+  path:
+    description: The built site's directory
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        SCRIPT: ${{ github.action_path }}/check_site.py
+        SITE: ${{ inputs.path }}
+      run: python3 "$SCRIPT" "$SITE"

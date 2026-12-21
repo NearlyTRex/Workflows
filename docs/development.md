@@ -37,6 +37,7 @@ so one pin fixes the whole chain. The actions are:
 | `psscriptanalyzer` | PSScriptAnalyzer over tracked PowerShell, errors only unless the repo has settings |
 | `clang-format` | Checks C and C++ formatting when the repo has a `.clang-format`, with its own hash-locked clang-format |
 | `check-tracked-files` | Fails when a file that could hold a credential is tracked |
+| `check-site` | Fails when a built Pages site is missing, has no `index.html`, or is past Pages' 1 GB limit, for `pages` |
 | `check-markdown-fences` | Fails on Markdown code fences that don't close, which hide text from the lint rules |
 | `python-build` | Builds the sdist and wheel without isolation, from the repo's hash-locked build backend, for `python-build` |
 | `pypi-publish` | Exchanges the job's OIDC token at PyPI and uploads the `python-build` artifact with hash-locked twine; a step in the caller's own job, never a reusable workflow |

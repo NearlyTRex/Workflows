@@ -1,0 +1,78 @@
+name: Pages
+
+# Builds a static site and publishes it with GitHub Pages: runs the repo's
+# build command, checks the result has an index.html and fits Pages' size
+# limit, uploads it, and deploys it in a second job, which alone holds the
+# Pages and OIDC permissions and runs none of the repo's code.
+on:
+  workflow_call:
+    inputs:
+      runs-on:
+        description: The runner label; a versioned one, such as ubuntu-24.04, keeps the job on one image
+        type: string
+        default: ubuntu-latest
+      build-command:
+        description: Shell commands that write the site into path; empty when path is committed as is
+        type: string
+        default: ""
+      path:
+        description: The directory holding the built site
+        type: string
+        default: _site
+      deploy:
+        description: >-
+          Deploy the site. Off, the site is only built, checked and uploaded, as a pull
+          request's check that the site still builds.
+        type: boolean
+        default: true
+    outputs:
+      page-url:
+        description: The deployed site's URL; empty when deploy is off
+        value: ${{ jobs.deploy.outputs.url }}
+
+permissions: {}
+
+jobs:
+  build:
+    name: Build
+    runs-on: ${{ inputs.runs-on }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build
+        if: inputs.build-command != ''
+        env:
+          BUILD_COMMAND: ${{ inputs.build-command }}
+        run: bash -euo pipefail -c "$BUILD_COMMAND"
+
+      - name: Check
+        uses: $/actions/check-site
+        with:
+          path: ${{ inputs.path }}
+
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: ${{ inputs.path }}
+
+  deploy:
+    name: Deploy
+    needs: build
+    if: inputs.deploy
+    runs-on: ${{ inputs.runs-on }}
+    timeout-minutes: 15
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    outputs:
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
