@@ -4,6 +4,7 @@
 |---|---|---|
 | `scheduled-update.yml` | `runs-on` (ubuntu-latest), `command`, `paths`, `commit-message` (Update generated files: {date}), `pr-branch` (scheduled-update/BASE), `assignees`, `node-version`, `timeout-minutes` (60). Outputs `changed`, `pr-url` | `contents: write`, `pull-requests: write` |
 | `license-year.yml` | `runs-on` (ubuntu-latest), `path` (LICENSE), `assignees`. Outputs `pr-url` | `contents: write`, `pull-requests: write` |
+| `pages.yml` | `runs-on` (ubuntu-latest), `build-command`, `path` (_site), `deploy` (true). Outputs `page-url` | `contents: read`, `pages: write`, `id-token: write` |
 
 ## `scheduled-update`
 
@@ -72,4 +73,47 @@ jobs:
     with:
       path: LICENSE.md
       assignees: NearlyTRex
+```
+
+## `pages`
+
+`pages` publishes a static site with GitHub Pages. It runs `build-command`, which writes the site
+into `path`, and deploys what is there. A site committed as is needs no `build-command`: point
+`path` at it.
+
+- **Checked first:** the `check-site` action fails the run when `path` is missing, has no
+  `index.html`, or is past Pages' 1 GB limit, before anything is uploaded. A site without an
+  index would deploy and then answer 404 at its root.
+- **Two jobs:** the build runs the repo's code with a read-only token. The deploy job, which
+  alone holds `pages: write` and the OIDC token Pages needs, runs none of it.
+- **Pull requests:** call it with `deploy: false` to check that the site still builds. The caller
+  must still grant the deploy job's permissions, since GitHub checks them before any job runs.
+- **One deploy at a time:** give the caller a `concurrency` group with `cancel-in-progress: false`,
+  so a newer deploy waits rather than cutting one off.
+- **Repo setting:** Settings → Pages → Source: "GitHub Actions", or
+  `gh api -X POST repos/OWNER/REPO/pages -f build_type=workflow`. The `github-pages` environment
+  it deploys to is made with it.
+
+```yaml
+on:
+  push:
+    branches: [main]
+    paths: ["Published/**", "scripts/build_site.py"]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  pages:
+    uses: NearlyTRex/Workflows/.github/workflows/pages.yml@<sha> # vX
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    with:
+      build-command: python3 scripts/build_site.py Published _site
 ```
