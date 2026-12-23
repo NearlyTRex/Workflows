@@ -1,0 +1,37 @@
+name: Gate Guard
+
+# Fails a pull request that loosens a quality gate rather than meeting it: a raised
+# baseline, a lowered coverage floor, a rule or check turned off, a new suppression
+# comment, or tests removed. A label on the pull request allows it, so call this
+# from a workflow that also runs on labeled and unlabeled.
+on:
+  workflow_call:
+    inputs:
+      runs-on:
+        description: The runner label; a versioned one, such as ubuntu-24.04, keeps the job on one image
+        type: string
+        default: ubuntu-latest
+      label:
+        description: The pull request label that allows a gate to be loosened
+        type: string
+        default: gate-change
+
+permissions: {}
+
+jobs:
+  guard:
+    name: Guard
+    if: github.event_name == 'pull_request'
+    runs-on: ${{ inputs.runs-on }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: $/actions/gate-guard
+        with:
+          allowed: ${{ contains(github.event.pull_request.labels.*.name, inputs.label) }}
+          label: ${{ inputs.label }}

@@ -29,6 +29,8 @@ so one pin fixes the whole chain. The actions are:
 | `openorbis` | A pinned OpenOrbis PS4 Toolchain release, its LLVM and its CMake toolchain and helpers, for `cpp-build`'s `openorbis-version` |
 | `cmake` | A CMake release from Kitware, checked against the release's SHA-256 list, first on `PATH`, for `cpp-build`'s `cmake-version` |
 | `os-floor` | Fails when a binary, or one inside an archive, needs a newer glibc, macOS or Windows than its floor, for `cpp-build`'s `os-floors` |
+| `checks-passed` | Fails unless every other job of the workflow passed and is in its `needs`, for `checks-passed` |
+| `gate-guard` | Fails when a change loosens a quality gate; [`gate_guard.py`](../actions/gate-guard/gate_guard.py) runs locally too |
 | `check-runner-labels` | Fails on a `-latest` runner label in the repo's workflows, for `lint`'s `pinned-runners` |
 | `build-env` | Parallel jobs, ccache, and `ci-phase`, `ci-clang-tidy`, `ci-cpp-coverage` and `ci-msix` on `PATH` for `cpp-build` |
 | `ccache-stats` | Prints ccache's statistics and warns when `ccache-max-size` was too small |

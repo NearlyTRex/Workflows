@@ -48,9 +48,14 @@ def test_python_repo(tmp_path):
     assert init_repo.main([str(repo), "--ref", "HEAD"]) == 0
 
     ci = load(repo, ".github/workflows/ci.yml")
-    assert set(ci["jobs"]) == {"python", "lint"}
+    assert set(ci["jobs"]) == {"python", "lint", "passed"}
+    assert ci["jobs"]["passed"]["needs"] == ["python", "lint"]
+    assert ci["jobs"]["passed"]["if"] == "always()"
     security = load(repo, ".github/workflows/security.yml")
-    assert set(security["jobs"]) == {"security", "codeql", "dependency-review", "container-scan"}
+    assert set(security["jobs"]) == {"security", "codeql", "dependency-review", "container-scan", "passed"}
+    assert security["jobs"]["passed"]["needs"] == ["security", "codeql", "dependency-review", "container-scan"]
+    guard = yaml.safe_load((repo / ".github/workflows/gate-guard.yml").read_text().replace("\non:", "\ntriggers:"))
+    assert {"labeled", "unlabeled", "synchronize"} <= set(guard["triggers"]["pull_request"]["types"])
     assert security["jobs"]["security"]["with"]["pip-audit-files"] == "requirements.txt"
     assert security["jobs"]["codeql"]["with"]["languages"] == '["python", "actions"]'
     assert security["jobs"]["container-scan"]["with"] == {
@@ -97,7 +102,7 @@ def test_stack_detection(tmp_path, files, stack, languages, release_file, ci_job
     assert version_file == release_file
     security = yaml.safe_load(outputs[".github/workflows/security.yml"])
     assert security["jobs"]["codeql"]["with"]["languages"] == languages
-    assert set(yaml.safe_load(outputs[".github/workflows/ci.yml"])["jobs"]) == ci_jobs
+    assert set(yaml.safe_load(outputs[".github/workflows/ci.yml"])["jobs"]) == ci_jobs | {"passed"}
     assert (".github/workflows/release.yml" in outputs) == (release_file is not None)
 
 
@@ -123,7 +128,7 @@ def test_compose_files_get_a_stack_test(tmp_path, names, jobs):
     repo = make_repo(tmp_path, {"a.sh": "", **{name: "services: {}\n" for name in names}})
     _, _, _, outputs, _ = init_repo.plan(repo, ref="HEAD")
     ci = yaml.safe_load(outputs[".github/workflows/ci.yml"])["jobs"]
-    assert set(ci) == jobs | {"lint"}
+    assert set(ci) == jobs | {"lint", "passed"}
     assert sorted(ci[job]["with"]["compose-file"] for job in jobs) == sorted(names)
     assert all("/compose-test.yml@" in ci[job]["uses"] for job in jobs)
 
@@ -430,9 +435,10 @@ def test_workflow_and_job_names_are_capitalized(tmp_path):
             workflow = yaml.safe_load(text)
             names[workflow["name"]] = sorted(job["name"] for job in workflow["jobs"].values())
     assert names == {
-        "CI": ["Lint", "Python"],
+        "CI": ["CI Passed", "Lint", "Python"],
+        "Gate Guard": ["Gate Guard"],
         "Security": ["CodeQL", "Container Scan (docker/Dockerfile)", "Container Scan (other/Dockerfile)",
-                     "Dependency Review", "Security"],
+                     "Dependency Review", "Security", "Security Passed"],
         "Prepare Release": ["Prepare"],
         "Release": ["Check", "Pending", "Release"],
     }
@@ -538,9 +544,12 @@ def test_settings_turns_on_what_the_workflows_need(tmp_path, capsys, monkeypatch
         ["gh", "api", "-X", "PUT", "repos/Someone/App/actions/permissions/workflow",
          "-f", "default_workflow_permissions=read", "-F", "can_approve_pull_request_reviews=true"],
         ["gh", "api", "-X", "PUT", "repos/Someone/App/private-vulnerability-reporting"],
+        ["gh", "label", "create", "gate-change", "--repo", "Someone/App", "--force", "--color", "B60205",
+         "--description", "Loosens a quality gate on purpose"],
         *ruleset_calls("Someone/App"),
     ]
     out = capsys.readouterr().out
+    assert "Requiring checks: CI Passed / Result, Gate Guard / Guard, Security Passed / Result" in out
     assert "Set: Actions may open pull requests" in out and "Someone/App is set up" in out
     assert "Set: pull requests required for the default branch" in out
 
@@ -569,12 +578,38 @@ def test_settings_protect_the_default_branch(tmp_path, monkeypatch):
     payloads = []
     fake_gh(monkeypatch, payloads=payloads)
     assert init_repo.main([str(repo), "--settings"]) == 0
-    assert payloads == [init_repo.branch_ruleset()]
+    assert payloads == [init_repo.ruleset.branch_ruleset()]
     ruleset = payloads[0]
     assert ruleset["conditions"]["ref_name"]["include"] == ["~DEFAULT_BRANCH"]
     assert [rule["type"] for rule in ruleset["rules"]] == ["pull_request", "non_fast_forward", "deletion"]
     assert ruleset["rules"][0]["parameters"]["required_approving_review_count"] == 0
     assert ruleset["bypass_actors"] == []
+
+
+def test_settings_require_the_checks_the_workflows_offer(tmp_path, monkeypatch):
+    repo = with_origin(make_repo(tmp_path, PYTHON))
+    init_repo.main([str(repo), "--ref", "HEAD"])
+    payloads = []
+    fake_gh(monkeypatch, payloads=payloads)
+    assert init_repo.main([str(repo), "--settings"]) == 0
+    rule = payloads[0]["rules"][-1]
+    assert rule["type"] == "required_status_checks"
+    # From GitHub Actions only: a status set with another token doesn't count
+    assert rule["parameters"]["required_status_checks"] == [
+        {"context": context, "integration_id": 15368}
+        for context in ("CI Passed / Result", "Gate Guard / Guard", "Security Passed / Result")]
+
+
+@pytest.mark.parametrize("name", ["scheduled-update", "license-year"])
+def test_settings_require_no_checks_where_pull_requests_get_none(tmp_path, capsys, monkeypatch, name):
+    caller = f"jobs:\n  update:\n    uses: NearlyTRex/Workflows/.github/workflows/{name}.yml@{'0' * 40} # v1\n"
+    repo = with_origin(make_repo(tmp_path, {**PYTHON, ".github/workflows/data.yml": caller}))
+    init_repo.main([str(repo), "--ref", "HEAD"])
+    payloads = []
+    fake_gh(monkeypatch, payloads=payloads)
+    assert init_repo.main([str(repo), "--settings"]) == 0
+    assert payloads == [init_repo.ruleset.branch_ruleset()]
+    assert "GitHub runs none on the pull requests data.yml opens" in capsys.readouterr().out
 
 
 def test_settings_update_the_ruleset_rather_than_add_another(tmp_path, monkeypatch):

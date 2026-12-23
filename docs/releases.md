@@ -80,5 +80,5 @@ jobs:
       checksums: true
 ```
 
-GitHub doesn't run workflows on a PR opened with the workflow token, so don't make checks required
-on release PRs.
+GitHub doesn't start workflows by itself on a PR opened with the workflow token. Where checks are
+required, start them with **Approve workflows to run** on the release PR.

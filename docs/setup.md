@@ -11,9 +11,13 @@ It detects the stack (`python`, `cpp`, `shell` or `data`) and the version file, 
 |---|---|
 | `workflows/ci.yml` | `python-ci` for Python repos, `cpp-build` on Linux and Windows for CMake repos, `compose-test` per compose file, `inno-setup` per `.iss` script, and `lint` for every repo |
 | `workflows/security.yml` | `security`, `codeql`, `dependency-review` (PRs) and a `container-scan` per Dockerfile. It also runs weekly |
+| `workflows/gate-guard.yml` | `gate-guard` on pull requests |
 | `workflows/prepare-release.yml` | Stage one of a release. Only written when a version file is found |
 | `workflows/release.yml` | Stage two: checks, then tag and publish, building, attesting and attaching any Inno Setup installers at the released version. With `--pypi`, it also builds the sdist and wheel, attaches them, and publishes them to PyPI (see [Publishing to PyPI](python.md#publishing-to-pypi)) |
 | `dependabot.yml` | Actions, plus pip, docker, docker-compose, npm and git submodules when the repo has them. Pull requests are assigned to the owner of the repo's GitHub origin, or to `--assignee USER` (repeatable); `--no-assignee` for none |
+
+`ci.yml` and `security.yml` each end in a `checks-passed` job, the one check to require for all the
+others. A job added later must be added to its `needs`, or it fails and says so.
 
 It also copies this library's `.markdownlint.yaml`, so `lint` wraps prose at 100 columns there as
 it does here, rather than at rumdl's default 80.
@@ -82,6 +86,15 @@ Each repo that uses these workflows needs:
   their own, and the branch can't be force-pushed or deleted. Nobody bypasses it. Tags are
   untouched, so `release.yml` still tags releases. `--settings` updates a ruleset of that name
   rather than adding a second one.
+
+  It also requires the checks of every `checks-passed` and `gate-guard` job in the repo's
+  workflows, so a pull request that fails one can't merge (see [Gates](gates.md)). Merge those
+  workflows first: a required check nothing reports blocks every pull request. A repo that calls
+  `scheduled-update` or `license-year` gets no required checks, as GitHub runs none on the pull
+  requests they open. On prepare-release's pull requests, start them with **Approve workflows to
+  run**.
+
+- **A `gate-change` label**, which lets a pull request past `gate-guard`.
 
 `init_repo.py` prints this list after writing the files. `init_repo.py TARGET --settings` turns
 them on with `gh`, reading the repo from TARGET's `origin`; add `--dry-run` to see the calls first.

@@ -1,0 +1,39 @@
+name: Checks Passed
+
+# One check that stands for a whole workflow, for a ruleset to require: it fails
+# unless every other job passed, and fails when a job is missing from its needs.
+# The calling job must set `if: always()`, or it is skipped when a job fails, and
+# GitHub counts a skipped check as passed.
+on:
+  workflow_call:
+    inputs:
+      runs-on:
+        description: The runner label; a versioned one, such as ubuntu-24.04, keeps the job on one image
+        type: string
+        default: ubuntu-latest
+      needs:
+        description: The calling job's toJSON(needs)
+        type: string
+        required: true
+      workflow-file:
+        description: The workflow's file name, when another workflow may call it; otherwise found from the run
+        type: string
+        default: ""
+
+permissions: {}
+
+jobs:
+  result:
+    name: Result
+    runs-on: ${{ inputs.runs-on }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: $/actions/checks-passed
+        with:
+          needs: ${{ inputs.needs }}
+          workflow-file: ${{ inputs.workflow-file }}

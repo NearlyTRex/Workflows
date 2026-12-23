@@ -54,3 +54,14 @@ jobs:
       dockerfile: tests/fixtures/python-app/Dockerfile
       context: tests/fixtures/python-app
       config-scan: true
+
+  # The one check the ruleset requires
+  passed:
+    name: Security Passed
+    needs: [security, codeql, dependency-review, container-scan]
+    if: always()
+    uses: $/.github/workflows/checks-passed.yml
+    permissions:
+      contents: read
+    with:
+      needs: ${{ toJSON(needs) }}

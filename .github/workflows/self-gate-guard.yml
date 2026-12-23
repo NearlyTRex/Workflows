@@ -1,0 +1,20 @@
+name: Self Gate Guard
+
+# This repo's own pull requests may not loosen its gates either, unless labeled
+# gate-change.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions: {}
+
+concurrency:
+  group: gate-guard-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  guard:
+    name: Gate Guard
+    uses: $/.github/workflows/gate-guard.yml
+    permissions:
+      contents: read

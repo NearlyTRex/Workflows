@@ -1,0 +1,24 @@
+name: Checks passed
+description: >-
+  Fails unless every job in needs passed, and needs holds every other job of the
+  workflow. Needs a checkout, to read the workflow file.
+
+inputs:
+  needs:
+    description: The calling job's toJSON(needs)
+    required: true
+  workflow-file:
+    description: The workflow's file name, when another workflow may call it; otherwise found from the run
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        SCRIPT: ${{ github.action_path }}/checks_passed.py
+        NEEDS: ${{ inputs.needs }}
+        WORKFLOW_FILE: ${{ inputs.workflow-file }}
+        WORKFLOW_REF: ${{ github.workflow_ref }}
+      run: python3 "$SCRIPT"

@@ -39,6 +39,7 @@ page lists the inputs, their defaults and the permissions.
 |---|---|---|
 | [Python](docs/python.md) | `python-ci`, `python-build` | Tests under a coverage gate, shell and JavaScript coverage and a shell sandbox; hash-locked builds, and publishing to PyPI |
 | [Lint](docs/lint.md) | `lint` | shellcheck, rumdl, yamllint, actionlint, PSScriptAnalyzer, clang-format, and JSON and TOML parsing |
+| [Gates](docs/gates.md) | `checks-passed`, `gate-guard` | One check a ruleset can require for a whole workflow, and a guard against loosening a quality gate instead of meeting it |
 | [Security](docs/security.md) | `security`, `codeql`, `dependency-review`, `container-scan` | zizmor, gitleaks, pip-audit, tracked credential files, CodeQL, and image scans |
 | [C and C++](docs/cpp.md) | `cpp-build`, `windows-test`, `inno-setup` | Builds on any runner with MSVC, LLVM, ccache and clang-tidy; Windows tests under page heap; installers |
 | [PS4 homebrew](docs/homebrew/ps4.md) | `cpp-build` with `openorbis-version` | The OpenOrbis SDK, a CMake toolchain, and `eboot.bin`, `.prx` and `.pkg` helpers |

@@ -373,3 +373,34 @@ jobs:
       checksums: true
       notes-file: tests/fixtures/release-notes.md
       dry-run: true
+
+  # The one check the ruleset requires, tested on this workflow. It names its file
+  # because self-release.yml calls this one, and the run is then that workflow's.
+  passed:
+    name: CI Passed
+    needs:
+      - tests
+      - fixture
+      - js-fixture
+      - fixture-build
+      - lint
+      - compose
+      - pages
+      - installer
+      - cpp
+      - cpp-old-glibc
+      - cpp-windows-llvm
+      - cpp-macos-floor
+      - ps4
+      - switch
+      - uwp
+      - windows-test
+      - attest
+      - release-dry-run
+    if: always()
+    uses: $/.github/workflows/checks-passed.yml
+    permissions:
+      contents: read
+    with:
+      needs: ${{ toJSON(needs) }}
+      workflow-file: self-ci.yml
