@@ -1,0 +1,26 @@
+name: Gate guard
+description: >-
+  Fails when a pull request loosens a quality gate rather than meeting it. Needs a
+  checkout of the pull request's merge commit with fetch-depth 2.
+
+inputs:
+  allowed:
+    description: Report what was loosened as warnings, without failing
+    required: false
+    default: "false"
+  label:
+    description: The label that allows it, named in the failure
+    required: false
+    default: gate-change
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        SCRIPT: ${{ github.action_path }}/gate_guard.py
+        ALLOWED: ${{ inputs.allowed }}
+        LABEL: ${{ inputs.label }}
+      # The merge commit's first parent is the base branch, so this is the pull
+      # request's changes and nothing else
+      run: python3 "$SCRIPT" --base HEAD^1

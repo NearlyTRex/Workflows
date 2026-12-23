@@ -18,11 +18,14 @@ Writes into TARGET/.github:
     workflows/release.yml          stage two of a release, attesting and attaching the installers;
                                    with --pypi, building the sdist and wheel, attaching them,
                                    and publishing them to PyPI through trusted publishing
+    workflows/gate-guard.yml       fails a pull request that loosens a quality gate
     dependabot.yml                 actions, plus pip, docker, docker-compose, npm and
                                    submodules when present; its pull requests are assigned
                                    to --assignee, or by default to the owner of TARGET's
                                    GitHub origin (--no-assignee for none, as for an
                                    organization, which can't be assigned)
+
+ci.yml and security.yml each end in a job that passes only when all their others did.
 
 Every library reference is pinned to the commit of REF (default: this repo's latest
 tag) with the tag as a comment, which is what lets Dependabot bump the pin when the
@@ -50,6 +53,8 @@ alerts (and with them the dependency graph), letting Actions open pull requests 
 has prepare-release.yml, and private vulnerability reporting when it has SECURITY.md.
 It also protects the default branch with a ruleset: changes arrive by pull request, and
 it can't be force-pushed or deleted. A ruleset of the same name is updated, not doubled.
+Where TARGET's workflows call checks-passed or gate-guard, the ruleset requires those checks
+too, unless a scheduled-update or license-year workflow opens pull requests no checks run on.
 It changes nothing in TARGET itself.
 """
 
@@ -70,9 +75,17 @@ COMMUNITY_TEMPLATES = LIBRARY_ROOT / "templates" / "community"
 SHARED_CONFIGS = [".markdownlint.yaml"]
 DEFAULT_LIBRARY = "NearlyTRex/Workflows"
 
-_spec = importlib.util.spec_from_file_location("version", LIBRARY_ROOT / "actions" / "version" / "version.py")
-version_tool = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(version_tool)
+
+def load_module(path):
+    """The module at a path from the library's root; its scripts are in no importable package."""
+    spec = importlib.util.spec_from_file_location(Path(path).stem, LIBRARY_ROOT / path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+version_tool = load_module("actions/version/version.py")
+ruleset = load_module("scripts/ruleset.py")
 
 
 class InitError(Exception):
@@ -300,6 +313,8 @@ def dependabot_update(ecosystem, directories, group, strategy, assign):
 ON_MAIN = "  push:\n    branches: [main]"
 CI_TRIGGERS = ON_MAIN + "\n  pull_request:"
 SECURITY_TRIGGERS = CI_TRIGGERS + '\n  schedule:\n    - cron: "17 6 * * 1"\n  workflow_dispatch:'
+# The guard's label is read from the event, so adding or removing it must start a run
+GUARD_TRIGGERS = "  pull_request:\n    types: [opened, synchronize, reopened, labeled, unlabeled]"
 BUMP_TRIGGER = """  workflow_dispatch:
     inputs:
       bump:
@@ -370,6 +385,20 @@ class Renderer:
         lines += [f"      {permission}" for permission in permissions]
         return "\n".join(lines) + body
 
+    def passed_job(self, workflow_name, jobs):
+        """The job that passes only when all the workflow's jobs did, which a ruleset can require."""
+        needs = ", ".join(job.split(":", 1)[0].strip() for job in jobs)
+        return ("  # The one check the ruleset requires: a new job must be added to its needs\n"
+                + self.job("passed", f"{workflow_name} Passed", "checks-passed", needs=f"[{needs}]", when="always()",
+                           body=inputs("needs: ${{ toJSON(needs) }}")))
+
+    def gate_guard(self):
+        """gate-guard.yml: fail a pull request that loosens a quality gate, unless it is labeled."""
+        return workflow("Gate Guard", GUARD_TRIGGERS, [self.job("guard", "Gate Guard", "gate-guard")],
+                        preamble="# Fails a pull request that raises a baseline, lowers a floor, drops a rule or a test, or\n"
+                                 "# silences a check. The gate-change label allows it, for a change that means to.\n",
+                        runs="concurrency:\n  group: gate-guard-${{ github.ref }}\n  cancel-in-progress: true\n\n")
+
     def cmake_job(self, submodules):
         """The cpp-build job building and testing a CMake project on Linux and Windows."""
         settings = ["runs-on: ${{ matrix.os }}", "msvc: ${{ matrix.os == 'windows-latest' }}"]
@@ -392,6 +421,7 @@ class Renderer:
                           body=inputs(f"script: {script}", placeholder, "version: 0.0.0-ci") + SMOKE_TEST_HINT)
                  for suffix, script in suffixed(installer_scripts(files))]
         jobs.append(self.job("lint", "Lint", "lint"))
+        jobs.append(self.passed_job("CI", jobs))
         return workflow("CI", CI_TRIGGERS, jobs, runs=concurrency("ci"))
 
     def security(self, stack, requirement_files, images):
@@ -408,6 +438,7 @@ class Renderer:
                           "container-scan", body=inputs(f"dockerfile: {dockerfile}",
                                                         f"context: {Path(dockerfile).parent}", "config-scan: true"))
                  for suffix, dockerfile in suffixed(images)]
+        jobs.append(self.passed_job("Security", jobs))
         return workflow("Security", SECURITY_TRIGGERS, jobs, runs=concurrency("security"))
 
     def prepare_release(self, version_file):
@@ -552,37 +583,11 @@ def settings_commands(target):
     if (target / "SECURITY.md").exists():
         commands.append(("private vulnerability reporting, for SECURITY.md's report form",
                          ["gh", "api", "-X", "PUT", f"repos/{slug}/private-vulnerability-reporting"]))
+    if any("gate-guard" in ruleset.called_workflows(text, library_name()) for text in ruleset.workflow_texts(target).values()):
+        commands.append(("the gate-change label, which lets a pull request past gate-guard",
+                         ["gh", "label", "create", "gate-change", "--repo", slug, "--force", "--color", "B60205",
+                          "--description", "Loosens a quality gate on purpose"]))
     return slug, commands
-
-
-RULESET_NAME = "Protect main"
-RULESET_PURPOSE = "pull requests required for the default branch, which can't be force-pushed or deleted"
-
-
-def branch_ruleset():
-    """The default branch's ruleset: every change by pull request, though one needs no
-    approving review, since a sole maintainer can't approve their own; no force pushes, no
-    deletion, and no one may bypass it. Release tags are untouched, so release.yml still tags."""
-    return {
-        "name": RULESET_NAME,
-        "target": "branch",
-        "enforcement": "active",
-        "conditions": {"ref_name": {"include": ["~DEFAULT_BRANCH"], "exclude": []}},
-        "rules": [
-            {"type": "pull_request", "parameters": {
-                "required_approving_review_count": 0,
-                "dismiss_stale_reviews_on_push": False,
-                "required_reviewers": [],
-                "require_code_owner_review": False,
-                "require_last_push_approval": False,
-                "required_review_thread_resolution": False,
-                "allowed_merge_methods": ["merge", "squash", "rebase"],
-            }},
-            {"type": "non_fast_forward"},
-            {"type": "deletion"},
-        ],
-        "bypass_actors": [],
-    }
 
 
 def run_gh(command, payload=None):
@@ -595,8 +600,8 @@ def run_gh(command, payload=None):
 
 def ruleset_command(slug):
     """The call that writes the ruleset: an update of the one with its name, else a create."""
-    existing = [ruleset["id"] for ruleset in json.loads(run_gh(["gh", "api", f"repos/{slug}/rulesets"]))
-                if ruleset["name"] == RULESET_NAME]
+    existing = [found["id"] for found in json.loads(run_gh(["gh", "api", f"repos/{slug}/rulesets"]))
+                if found["name"] == ruleset.RULESET_NAME]
     if existing:
         return ["gh", "api", "-X", "PUT", f"repos/{slug}/rulesets/{existing[0]}", "--input", "-"]
     return ["gh", "api", "-X", "POST", f"repos/{slug}/rulesets", "--input", "-"]
@@ -606,11 +611,11 @@ def apply_settings(target, dry_run=False):
     """Run settings_commands and write the branch ruleset, or with dry_run print what would
     run. Returns the repository's slug."""
     slug, commands = settings_commands(target)
-    payload = json.dumps(branch_ruleset(), indent=2)
+    payload = json.dumps(ruleset.branch_ruleset(ruleset.checks_to_require(Path(target).resolve(), library_name())), indent=2)
     if dry_run:
         for purpose, command in commands:
             print(f"Would run ({purpose}):\n  {shlex.join(command)}")
-        print(f"Would create or update the {RULESET_NAME!r} ruleset ({RULESET_PURPOSE}):\n"
+        print(f"Would create or update the {ruleset.RULESET_NAME!r} ruleset ({ruleset.RULESET_PURPOSE}):\n"
               f"  gh api -X POST repos/{slug}/rulesets --input -   (PUT to its id when it exists)\n"
               + "\n".join("  " + line for line in payload.splitlines()))
         return slug
@@ -618,7 +623,7 @@ def apply_settings(target, dry_run=False):
         run_gh(command)
         print(f"Set: {purpose}")
     run_gh(ruleset_command(slug), payload)
-    print(f"Set: {RULESET_PURPOSE}")
+    print(f"Set: {ruleset.RULESET_PURPOSE}")
     return slug
 
 
@@ -654,6 +659,7 @@ def plan(target, stack=None, version_file=None, release=True, ref=None, assignee
     outputs = {
         ".github/workflows/ci.yml": renderer.ci(stack, files),
         ".github/workflows/security.yml": renderer.security(stack, hashed_requirement_files(target, files), images),
+        ".github/workflows/gate-guard.yml": renderer.gate_guard(),
         ".github/dependabot.yml": renderer.dependabot(stack, files, images, assignees),
     }
     if release and version_file:
@@ -758,7 +764,8 @@ def print_settings_needed(target, version_file):
     """List the repo settings the written workflows need, and the command that turns them on."""
     print("\nRepo settings these workflows need (Settings → Advanced Security, Rules, and Actions → General):")
     print("  - Dependency graph and Dependabot alerts, for dependency review and Dependabot")
-    print("  - A ruleset requiring pull requests for the default branch (Settings → Rules)")
+    print("  - A ruleset requiring pull requests, and passing checks, for the default branch (Settings → Rules)")
+    print("  - A gate-change label, which lets a pull request past gate-guard")
     if version_file:
         print("  - \"Allow GitHub Actions to create and approve pull requests\", for prepare-release")
     if (target / "SECURITY.md").exists():
