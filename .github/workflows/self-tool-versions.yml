@@ -23,3 +23,5 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 scripts/check_tool_versions.py
+        env:
+          GITHUB_TOKEN: ${{ github.token }}

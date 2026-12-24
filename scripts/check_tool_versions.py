@@ -10,11 +10,15 @@ the buildpack-deps and Retro68 tags, and fails when a newer one is out, so the w
 
 Usage:
     check_tool_versions.py
+
+GITHUB_TOKEN, when set, is what GitHub is asked with: without one it limits how often an address
+may ask, and a GitHub runner shares its address with others.
 """
 
 import datetime
 import hashlib
 import json
+import os
 import re
 import sys
 import urllib.request
@@ -25,7 +29,8 @@ ROOT = Path(__file__).resolve().parent.parent
 INNO_WORKFLOW = ROOT / ".github" / "workflows" / "inno-setup.yml"
 FEED = "https://community.chocolatey.org/api/v2/FindPackagesById()?id='innosetup'"
 OPENORBIS_SCRIPT = ROOT / "actions" / "openorbis" / "install_openorbis.py"
-OPENORBIS_LATEST = "https://api.github.com/repos/OpenOrbis/OpenOrbis-PS4-Toolchain/releases/latest"
+GITHUB_API = "https://api.github.com/"
+OPENORBIS_LATEST = f"{GITHUB_API}repos/OpenOrbis/OpenOrbis-PS4-Toolchain/releases/latest"
 CPP_BUILD_WORKFLOW = ROOT / ".github" / "workflows" / "cpp-build.yml"
 DEVKITPRO_TAGS = "https://hub.docker.com/v2/repositories/devkitpro/{image}/tags?page_size=100&ordering=last_updated"
 # devkitPro tags each image build with its date, and moves latest along.
@@ -47,13 +52,16 @@ META = "{http://schemas.microsoft.com/ado/2007/08/dataservices/metadata}"
 
 
 def fetch(url):
-    """The body at url, waiting up to 30 seconds for it; GHCR's with the anonymous token it wants."""
+    """The body at url, waiting up to 30 seconds for it; GHCR's with the anonymous token it wants,
+    and GitHub's with GITHUB_TOKEN."""
     request = urllib.request.Request(url)
     if url.startswith(GHCR):
         token = json.loads(fetch(GHCR_TOKEN))["token"]
         request.add_header("Accept", OCI)
         # Not on to the storage a blob redirects to, which refuses it.
         request.add_unredirected_header("Authorization", f"Bearer {token}")
+    elif url.startswith(GITHUB_API) and os.environ.get("GITHUB_TOKEN"):
+        request.add_unredirected_header("Authorization", f"Bearer {os.environ['GITHUB_TOKEN']}")
     with urllib.request.urlopen(request, timeout=30) as response:
         return response.read()
 
@@ -146,12 +154,15 @@ def check_rebuilt_images(cpp_build, get, now):
     """A line per rebuilt image, and whether any has a rebuild older than SETTLE to move to."""
     lines, stale = [], False
     for name, tag, digest, (newest, built) in rebuilt_images(cpp_build, get):
-        if newest != digest and now - built >= SETTLE:
+        if newest == digest:
+            lines.append(f"{name} ({tag}) is current")
+        elif now - built >= SETTLE:
             lines.append(f"::error file={cpp_build.relative_to(ROOT)}::{tag} was rebuilt on "
                          f"{built:%Y-%m-%d}. Move cpp-build.yml's {name} to {tag}@{newest}.")
             stale = True
         else:
-            lines.append(f"{name} ({tag}) is current")
+            lines.append(f"{name} ({tag}) is current until {built + SETTLE:%Y-%m-%d}, when the build of "
+                         f"{built:%Y-%m-%d} has settled")
     return lines, stale
 
 
