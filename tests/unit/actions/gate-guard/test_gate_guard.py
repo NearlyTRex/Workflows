@@ -187,11 +187,11 @@ def test_a_changed_linter_config_and_a_longer_ignore_list_are_found():
         change("Tests/pylintrc", "x\n", None),
         change(".yamllint", "a: 1\n", "# only a comment\na: 1\n"),
         change("eslint.config.mjs", None, "export default [];\n"),
-        change(".pip-audit-ignore", "CVE-1  # a\n", "CVE-1  # a\nCVE-2  # b\n"),
+        change(".pip-audit-ignore", "CVE-1 exp:2027-01-01  # a\n", "CVE-1 exp:2027-03-01  # a\n"),
         change(".trivyignore", None, "# accepted\nCVE-1\n")])
     assert [(finding.path, finding.line, finding.message) for finding in found] == [
         (".clang-tidy", 0, "linter config changed"), ("Tests/pylintrc", 0, "linter config deleted"),
-        (".pip-audit-ignore", 2, "now also ignores: CVE-2  # b"), (".trivyignore", 2, "now also ignores: CVE-1")]
+        (".pip-audit-ignore", 1, "now also ignores: CVE-1 exp:2027-03-01  # a"), (".trivyignore", 2, "now also ignores: CVE-1")]
 
 
 @pytest.mark.parametrize("path,line", [

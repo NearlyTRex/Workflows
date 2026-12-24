@@ -1,5 +1,6 @@
 """audit_locks.py, with a stand-in for pip-audit that reports what each file is said to hold."""
 
+import datetime
 import json
 import subprocess
 from pathlib import Path
@@ -10,6 +11,7 @@ from script_helpers import load_script
 
 audit = load_script("actions/pip-audit/audit_locks.py")
 
+TODAY = datetime.date(2026, 12, 24)
 UNFIXED = {"id": "CVE-1", "fix_versions": [], "aliases": ["GHSA-a"]}
 FIXED = {"id": "CVE-2", "fix_versions": ["1.9", "2.1"], "aliases": []}
 
@@ -37,7 +39,7 @@ def audited(tmp_path, monkeypatch, capsys):
             packages = [{"name": "clean", "version": "1.0", "vulns": []}, {"name": "pillow", "version": "2.0", "vulns": vulnerabilities}]
             Path(report).write_text(json.dumps({"dependencies": packages}), encoding="utf-8")
             return subprocess.CompletedProcess(command, int(bool(vulnerabilities)))
-        status = audit.main(["pip-audit"], {"FILES": files}, run)
+        status = audit.main(["pip-audit"], {"FILES": files}, run, TODAY)
         return status, seen, capsys.readouterr().out.splitlines()
     return run_main
 
@@ -81,14 +83,14 @@ def test_one_without_a_fix_fails_until_it_is_accepted(audited):
 
 @pytest.mark.parametrize("name", ["CVE-1", "cve-1", "GHSA-a"])
 def test_an_accepted_one_without_a_fix_passes_and_is_mentioned(audited, name):
-    status, _, lines = audited("bad.txt a.txt", f"# accepted\n\n{name}  # unreachable\n", bad=[UNFIXED])
+    status, _, lines = audited("bad.txt a.txt", f"# accepted\n\n{name} exp:2027-01-01  # unreachable\n", bad=[UNFIXED])
 
     assert status == 0
     assert "ignored: pillow 2.0 has CVE-1, which no version fixes yet" in lines
 
 
 def test_accepting_one_does_not_accept_another(audited):
-    status, _, lines = audited("bad.txt", "CVE-1  # unreachable\n", bad=[UNFIXED, {**UNFIXED, "id": "CVE-3", "aliases": []}])
+    status, _, lines = audited("bad.txt", "CVE-1 exp:2027-01-01  # unreachable\n", bad=[UNFIXED, {**UNFIXED, "id": "CVE-3", "aliases": []}])
 
     assert status == 1
     assert [line for line in lines if line.startswith("::error")] == [
@@ -96,29 +98,62 @@ def test_accepting_one_does_not_accept_another(audited):
 
 
 def test_an_accepted_one_fails_once_it_has_a_fix(audited):
-    status, _, lines = audited("bad.txt", "CVE-2  # unreachable\n", bad=[FIXED])
+    status, _, lines = audited("bad.txt", "CVE-2 exp:2027-01-01  # unreachable\n", bad=[FIXED])
 
     assert (status, lines[-1]) == (
         1, "::error file=bad.txt::pillow 2.0 has CVE-2: upgrade to 1.9 or 2.1, and delete it from .pip-audit-ignore")
 
 
 def test_an_accepted_one_no_file_has_any_more_fails(audited):
-    status, _, lines = audited("a.txt b.txt", "# why\nCVE-1  # unreachable\n")
+    status, _, lines = audited("a.txt b.txt", "# why\nCVE-1 exp:2027-01-01  # unreachable\n")
 
     assert (status, lines[-1]) == (
         1, "::error file=.pip-audit-ignore,line=2::no audited file has CVE-1 any more: delete this line")
 
 
 def test_a_file_that_could_not_be_audited_may_still_have_it(audited):
-    status, _, lines = audited("gone.txt", "CVE-1  # unreachable\n")
+    status, _, lines = audited("gone.txt", "CVE-1 exp:2027-01-01  # unreachable\n")
 
     assert status == 1
     assert not any("any more" in line for line in lines)
 
 
-@pytest.mark.parametrize("line", ["CVE-1", "CVE-1  #"])
+@pytest.mark.parametrize("line", ["CVE-1 exp:2027-01-01", "CVE-1 exp:2027-01-01  #"])
 def test_accepting_one_takes_a_reason(audited, line):
     status, _, lines = audited("bad.txt", line, bad=[UNFIXED])
 
     assert (status, lines[-1]) == (
-        1, "::error file=.pip-audit-ignore,line=1::say why CVE-1 is safe to ignore: `CVE-1  # reason`")
+        1, "::error file=.pip-audit-ignore,line=1::say after a # why CVE-1 is safe to ignore")
+
+
+@pytest.mark.parametrize("expiry", ["", " exp:", " exp:soon", " exp:2027-02-30", " and CVE-2 exp:2027-01-01"])
+def test_accepting_one_takes_a_date(audited, expiry):
+    status, _, lines = audited("bad.txt", f"CVE-1{expiry}  # unreachable", bad=[UNFIXED])
+
+    assert (status, lines[-1]) == (
+        1, "::error file=.pip-audit-ignore,line=1::CVE-1 needs the last day to accept it, at most 90 days ahead: "
+        "`CVE-1 exp:2027-03-24  # reason`")
+
+
+@pytest.mark.parametrize("expiry,message", [
+    ("2026-12-23", "CVE-1 was accepted until 2026-12-23: do without the package, or if the reason still holds, "
+                   "ask a maintainer to set a new date"),
+    ("2026-12-24", None),
+    ("2027-03-24", None),
+    ("2027-03-25", "CVE-1 is accepted until 2027-03-25, more than 90 days ahead: use 2027-03-24 or sooner"),
+])
+def test_one_is_accepted_through_its_last_day_and_not_too_far_ahead(audited, expiry, message):
+    status, _, lines = audited("bad.txt", f"CVE-1 exp:{expiry}  # unreachable", bad=[UNFIXED])
+
+    assert status == int(message is not None)
+    assert [line for line in lines if line.startswith("::error")] == (
+        [f"::error file=.pip-audit-ignore,line=1::{message}"] if message else [])
+
+
+def test_the_date_is_todays_by_default(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / ".pip-audit-ignore").write_text("CVE-1 exp:2020-01-01  # unreachable", encoding="utf-8")
+
+    audit.main(["pip-audit"], {"FILES": "gone.txt"}, lambda command, **_: subprocess.CompletedProcess(command, 1))
+
+    assert "CVE-1 was accepted until 2020-01-01" in capsys.readouterr().out
