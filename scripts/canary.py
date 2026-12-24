@@ -19,7 +19,6 @@ pull requests.
 """
 
 import argparse
-import importlib.util
 import json
 import re
 import subprocess
@@ -28,7 +27,8 @@ import tempfile
 import time
 from pathlib import Path
 
-LIBRARY_ROOT = Path(__file__).resolve().parent.parent
+from library_modules import LIBRARY_ROOT, load_module
+
 BRANCH_PREFIX = "workflows-canary/"
 # A run is only listed once GitHub has picked up the push, so the first polls
 # wait for runs to appear.
@@ -36,10 +36,7 @@ POLL_SECONDS = 30
 SETTLE_SECONDS = 60
 PASSING = {"success", "skipped", "neutral"}
 
-_spec = importlib.util.spec_from_file_location("init_repo", LIBRARY_ROOT / "scripts" / "init_repo.py")
-assert _spec and _spec.loader
-init_repo = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(init_repo)
+init_repo = load_module("scripts/init_repo.py")
 
 
 class CanaryError(Exception):

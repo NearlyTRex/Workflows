@@ -59,7 +59,6 @@ It changes nothing in TARGET itself.
 """
 
 import argparse
-import importlib.util
 import json
 import re
 import shlex
@@ -68,21 +67,13 @@ import sys
 import tomllib
 from pathlib import Path
 
-LIBRARY_ROOT = Path(__file__).resolve().parent.parent
+from library_modules import LIBRARY_ROOT, load_module
+
 COMMUNITY_TEMPLATES = LIBRARY_ROOT / "templates" / "community"
 # The library's own lint configs, copied as they are, so every repo's lint job judges by
 # the same rules: prose wraps at 100 columns rather than the linter's default 80
 SHARED_CONFIGS = [".markdownlint.yaml"]
 DEFAULT_LIBRARY = "NearlyTRex/Workflows"
-
-
-def load_module(path):
-    """The module at a path from the library's root; its scripts are in no importable package."""
-    spec = importlib.util.spec_from_file_location(Path(path).stem, LIBRARY_ROOT / path)
-    assert spec and spec.loader
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
 
 
 version_tool = load_module("actions/version/version.py")

@@ -125,3 +125,28 @@ def test_what_counts_as_a_test_file():
     assert all(run_coverage.is_test_file(path) for path in
                ["tests/helpers.py", "test/x.py", "test_app.py", "app_test.py", "src/conftest.py"])
     assert not any(run_coverage.is_test_file(path) for path in ["app.py", "src/testing.py", "contest.py"])
+
+
+def test_changed_lines_are_checked_only_when_asked_for(tmp_path, monkeypatch, capfd):
+    project(tmp_path, monkeypatch, COVERED, "from app import double\n\ndef test():\n    assert double(2) == 4\n",
+            **{"pyproject.toml": "[tool.testrex]\nsuites = ['unit']\n"})
+    calls = []
+    monkeypatch.setattr(run_coverage.subprocess, "run", lambda command, **options: calls.append(command))
+    assert run_coverage.changed_lines() == (0, "")
+    assert calls == []
+
+
+def test_a_changed_line_no_test_runs_fails_whatever_the_total(tmp_path, monkeypatch, capfd):
+    project(tmp_path, monkeypatch, COVERED, "from app import double\n\ndef test():\n    assert double(2) == 4\n")
+    monkeypatch.setattr(run_coverage, "changed_lines", lambda: (1, "app.py:2: never run\n"))
+    summary = tmp_path / "summary.md"
+    assert run({"FAIL_UNDER": "0"}, summary=summary) == 1
+    assert "app.py:2: never run" in capfd.readouterr().out
+    assert summary.read_text().endswith("```text\napp.py:2: never run\n```\n")
+
+
+def test_pytest_testrex_says_which_changed_lines_were_run(tmp_path, monkeypatch):
+    project(tmp_path, monkeypatch, "", "", **{"pyproject.toml": "[tool.testrex]\nchanged_line_coverage = true # all\n"})
+    monkeypatch.setattr(run_coverage.subprocess, "run",
+                        lambda command, **options: subprocess.CompletedProcess(command, 1, command[-1], "; bad"))
+    assert run_coverage.changed_lines() == (1, "pytest_testrex.changed_lines; bad")

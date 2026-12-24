@@ -123,8 +123,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # The mutation check compares a pull request's merge with its base
-          fetch-depth: ${{ inputs.mutation-source != '' && 2 || 1 }}
+          # A pull request is its merge with the base, whose first parent says what
+          # changed, for pytest-testrex and the mutation check
+          fetch-depth: 2
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
