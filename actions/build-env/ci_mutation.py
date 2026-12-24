@@ -122,6 +122,13 @@ def fork_point(top, base):
                   "fetch-depth: 2 and pass --base HEAD^1")
 
 
+def new_files(top):
+    """The files git neither tracks nor ignores, less CMake's build folders, which only work where they were made."""
+    found = list(filter(None, (git(top, "ls-files", "--others", "--exclude-standard", "-z") or "").split("\0")))
+    builds = tuple(path.removesuffix("CMakeCache.txt") for path in found if path.endswith("/CMakeCache.txt"))
+    return [path for path in found if not path.startswith(builds)]
+
+
 def changed_lines(top, start):
     """{path from top: the numbers of its lines that differ from start}, new files whole."""
     found, lines = {}, set()
@@ -131,10 +138,7 @@ def changed_lines(top, start):
         elif match := re.match(r"@@ -\S+ \+(\d+)(?:,(\d+))? @@", line):
             first, count = int(match[1]), int(match[2] or 1)
             lines.update(range(first, first + count))
-    for path in (git(top, "ls-files", "--others", "--exclude-standard", "-z") or "").split("\0"):
-        if path:
-            found[path] = None
-    return found
+    return found | dict.fromkeys(new_files(top))
 
 
 def is_source(path, sources, exclude):
@@ -266,8 +270,8 @@ def copy_repository(top, target, links):
     """A clone of top at target holding the working tree: tracked and new files, submodules, and the links."""
     subprocess.run(["git", "clone", "--quiet", "--shared", "--no-checkout", str(top), str(target)], check=True)
     git(target, "read-tree", "HEAD")
-    listed = git(top, "ls-files", "--cached", "--others", "--exclude-standard", "-z") or ""
-    for name in filter(None, listed.split("\0")):
+    tracked = (git(top, "ls-files", "--cached", "-z") or "").split("\0")
+    for name in [*filter(None, tracked), *new_files(top)]:
         source, copy = top / name, target / name
         copy.parent.mkdir(parents=True, exist_ok=True)
         if source.is_dir() and not source.is_symlink():

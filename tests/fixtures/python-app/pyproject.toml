@@ -14,5 +14,8 @@ dependencies = { file = ["requirements.in"] }
 [tool.setuptools.packages.find]
 include = ["fixture_app*"]
 
+# Its own, or pytest-testrex would read the settings of the repository around it
+[tool.testrex]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]

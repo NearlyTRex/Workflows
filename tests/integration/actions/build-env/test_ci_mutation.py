@@ -90,6 +90,18 @@ def test_the_copy_has_new_files_linked_ones_and_what_setup_makes(repo):
     assert run("--link", "ignored", "--setup", "echo 1 > made") == 0
 
 
+def test_a_cmake_build_folder_is_neither_copied_nor_broken(repo, tmp_path):
+    (repo / "out" / "sub").mkdir(parents=True)
+    for name in ("out/CMakeCache.txt", "out/sub/made.c", "outer.c"):
+        (repo / name).write_text("int a = 1 + 2;\n")
+
+    ci_mutation.copy_repository(repo, tmp_path / "copy", [])
+
+    assert not (tmp_path / "copy" / "out").exists() and (tmp_path / "copy" / "outer.c").exists()
+    changed = ci_mutation.changed_lines(repo, "HEAD")
+    assert "outer.c" in changed and not any(path.startswith("out/") for path in changed)
+
+
 def test_a_submodule_comes_along(repo, tmp_path):
     repo_with(tmp_path / "library", {"part.py": "VALUE = 1\n"})
     git(tmp_path / "library", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "one")
