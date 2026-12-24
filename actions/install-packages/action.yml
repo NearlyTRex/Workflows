@@ -1,0 +1,22 @@
+name: Install packages
+description: >-
+  Installs packages with apt-get on Linux, with or without sudo, and with Homebrew on macOS. Does
+  nothing for a system it is given no packages for. See install_packages.sh.
+
+inputs:
+  apt:
+    description: Space-separated packages for Linux runners and containers
+    default: ""
+  brew:
+    description: Space-separated packages for macOS runners
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        SCRIPT: ${{ github.action_path }}/install_packages.sh
+        APT: ${{ inputs.apt }}
+        BREW: ${{ inputs.brew }}
+      run: bash "$SCRIPT"

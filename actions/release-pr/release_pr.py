@@ -15,6 +15,7 @@ from pathlib import Path
 
 def _load(action, module):
     spec = importlib.util.spec_from_file_location(module, Path(__file__).resolve().parent.parent / action / f"{module}.py")
+    assert spec and spec.loader
     loaded = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(loaded)
     return loaded

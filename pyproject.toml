@@ -16,3 +16,29 @@ standards = [
     "mutable-defaults", "bare-except", "import-time-io", "no-narration", "commented-out-code",
     "long-functions", "long-modules",
 ]
+architecture_sources = ["actions", "scripts"]
+design_sources = ["actions", "scripts"]
+type_sources = ["actions", "scripts"]
+dependency_sources = ["actions", "scripts"]
+# urllib calls it by name
+dead_code_allowed = ["redirect_request"]
+# Every package a requirements file may name
+approved_dependencies = [
+    "clang-format", "coverage", "pip-audit", "pytest", "pytest-testrex", "pyyaml", "ruff", "rumdl", "shellcheck-py",
+    "twine", "yamllint", "zizmor",
+]
+# Each commit runs the tests in another order
+shuffle = true
+
+[tool.testrex.baseline]
+parameters = 2
+
+# The scripts run on whatever Python a job has, so they may import nothing the tests' requirements
+# bring. The actions' own requirements are programs they start, not modules they import.
+[tool.deptry]
+requirements_files = [
+    "actions/clang-format/requirements.in", "actions/coverage/requirements.in",
+    "actions/pypi-publish/requirements.in", "actions/setup-tools/requirements.in",
+]
+requirements_files_dev = ["requirements-dev.in"]
+ignore = ["DEP002"]

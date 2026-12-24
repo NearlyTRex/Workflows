@@ -127,8 +127,8 @@ def install_libssl(root, fetch):
     lib.mkdir()
     with tarfile.open(fileobj=deb_data(deb)) as tar:
         for member in tar.getmembers():
-            if member.isfile() and LIBRARY.search(member.name):
-                (lib / Path(member.name).name).write_bytes(tar.extractfile(member).read())
+            if member.isfile() and LIBRARY.search(member.name) and (library := tar.extractfile(member)):
+                (lib / Path(member.name).name).write_bytes(library.read())
     deb.unlink()
     if not list(lib.iterdir()):
         raise InstallError(f"{LIBSSL.url} holds no libssl or libcrypto")

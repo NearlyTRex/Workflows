@@ -2,7 +2,7 @@
 
 | Workflow | Inputs (defaults) | Caller grants |
 |---|---|---|
-| `python-ci.yml` | `runs-on` (ubuntu-latest), `python-version` (3.12), `working-directory` (.), `lock-file` (requirements-dev.txt), `ruff` (true), `ruff-select` (E4,E7,E9,F), `commands`, `test-command` (pytest -q), `coverage` (true), `coverage-fail-under` (100), `shell-coverage-source`, `shell-coverage-exclude`, `shell-coverage-fail-under` (100), `shell-coverage-branch` (false), `shell-sandbox` (false), `node-version`, `js-coverage-source`, `js-coverage-exclude`, `js-coverage-fail-under` (100), `js-coverage-branch` (false) | `contents: read` |
+| `python-ci.yml` | `runs-on` (ubuntu-latest), `python-version` (3.12), `working-directory` (.), `lock-file` (requirements-dev.txt), `ruff` (true), `ruff-select` (E4,E7,E9,F), `commands`, `test-command` (pytest -q), `coverage` (true), `coverage-fail-under` (100), `shell-coverage-source`, `shell-coverage-exclude`, `shell-coverage-fail-under` (100), `shell-coverage-branch` (false), `shell-sandbox` (false), `node-version`, `js-coverage-source`, `js-coverage-exclude`, `js-coverage-fail-under` (100), `js-coverage-branch` (false), `mutation-source`, `mutation-exclude`, `mutation-test-command` (python -m pytest -x -q), `mutation-allowed` (0), `mutation-minutes` (10) | `contents: read` |
 | `python-build.yml` | `runs-on` (ubuntu-latest), `python-version` (3.12), `working-directory` (.), `lock-file` (requirements-build.txt), `artifact-name` (dist) | `contents: read` |
 
 ## `python-ci`
@@ -33,6 +33,9 @@
   - **Parallel runs:** the per-process data files that `parallel = true` leaves, from
     subprocesses or pytest-xdist workers (`test-command: pytest -n auto`), are combined before
     the report.
+
+- **Mutation:** `mutation-source` names the code whose changed lines a pull request's tests must
+  notice breaking. See [mutation testing](gates.md#mutation-testing).
 
 - **Shell coverage:** `shell-coverage-source` names scripts, or directories searched for `*.sh`
   and `*.bash`, that the pytest tests must run. The tests run them with

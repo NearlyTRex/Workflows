@@ -1,0 +1,21 @@
+name: Python install
+description: >-
+  Installs a project and its test requirements into the job's Python, from its hash-locked file when
+  it has one. Needs the project's Python already set up. See install_project.py.
+
+inputs:
+  lock-file:
+    description: Hash-locked requirements, relative to the working directory
+    required: true
+  working-directory:
+    default: "."
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        SCRIPT: ${{ github.action_path }}/install_project.py
+        LOCK: ${{ inputs.lock-file }}
+      run: python "$SCRIPT"

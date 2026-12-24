@@ -37,6 +37,7 @@ SETTLE_SECONDS = 60
 PASSING = {"success", "skipped", "neutral"}
 
 _spec = importlib.util.spec_from_file_location("init_repo", LIBRARY_ROOT / "scripts" / "init_repo.py")
+assert _spec and _spec.loader
 init_repo = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(init_repo)
 
@@ -199,7 +200,7 @@ def report_runs(pushed, timeout):
 
 def main(argv=None):
     """Push the canaries and report their runs, or clean them up; 1 when anything failed."""
-    parser = argparse.ArgumentParser(description=__doc__.split("\n\n", maxsplit=1)[0])
+    parser = argparse.ArgumentParser(description=str(__doc__).split("\n\n", maxsplit=1)[0])
     parser.add_argument("ref", nargs="?", help="Library branch, tag or commit to try")
     parser.add_argument("repos", nargs="*", metavar="repo")
     parser.add_argument("--cleanup", action="store_true", help="Delete the canary branches instead")

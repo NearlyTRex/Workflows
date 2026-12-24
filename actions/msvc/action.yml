@@ -1,0 +1,23 @@
+name: MSVC
+description: >-
+  Gives every later step the environment of a Visual Studio Developer Command Prompt, found with
+  vswhere, for desktop or UWP builds. Windows runners. See setup_msvc.py.
+
+inputs:
+  arch:
+    description: vcvarsall architecture, e.g. x64, x86, x64_arm64
+    default: x64
+  uwp:
+    description: Set up for UWP apps, linking the store CRT and WindowsApp.lib
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    # Not bash, which would put its own tools ahead of Windows' on PATH
+    - shell: pwsh
+      env:
+        SCRIPT: ${{ github.action_path }}/setup_msvc.py
+        MSVC_ARCH: ${{ inputs.arch }}
+        MSVC_UWP: ${{ inputs.uwp }}
+      run: python $env:SCRIPT

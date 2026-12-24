@@ -8,8 +8,8 @@ import zipfile
 
 import pytest
 
-from binary_helpers import (PLATFORM_IOS, build_elf, build_fat, build_macho, build_pe, build_version,
-                            other_command, version_min)
+from binary_helpers import (LC_VERSION_MIN_IPHONEOS, PLATFORM_IOS, PLATFORM_IOS_SIMULATOR, PLATFORM_TVOS, build_elf,
+                            build_fat, build_macho, build_note, build_pe, build_version, other_command, version_min)
 from script_helpers import ROOT, load_script
 
 check_os_floor = load_script("actions/os-floor/check_os_floor.py")
@@ -69,8 +69,27 @@ def test_reads_the_older_minimum_command(tmp_path):
     assert needs_of(tmp_path, build_macho([version_min((10, 15))])) == {"macos": [(10, 15, 0)]}
 
 
-def test_a_macho_for_another_platform_names_no_macos(tmp_path):
-    assert needs_of(tmp_path, build_macho([build_version((17, 0), platform=PLATFORM_IOS)])) == {}
+@pytest.mark.parametrize("command", [
+    build_version((15, 0), platform=PLATFORM_IOS), build_version((15, 0), platform=PLATFORM_IOS_SIMULATOR),
+    version_min((15, 0), command=LC_VERSION_MIN_IPHONEOS),
+])
+def test_reads_an_ios_minimum_apart_from_macos(tmp_path, command):
+    assert needs_of(tmp_path, build_macho([command])) == {"ios": [(15, 0, 0)]}
+
+
+def test_a_macho_for_another_platform_names_no_system(tmp_path):
+    assert needs_of(tmp_path, build_macho([build_version((17, 0), platform=PLATFORM_TVOS)])) == {}
+
+
+@pytest.mark.parametrize("wide, little", [(True, True), (False, False)])
+def test_reads_the_android_api_past_other_notes(tmp_path, wide, little):
+    notes = (build_note(b"GNU", 3, b"build", little) + build_note(b"Android", 5, bytes(4), little)
+             + build_note(b"Android", 1, (24).to_bytes(4, "little" if little else "big") + b"r27d", little))
+    assert needs_of(tmp_path, build_elf({}, wide=wide, little=little, notes=notes)) == {"android": [(24,)]}
+
+
+def test_an_elf_whose_notes_are_not_androids_names_no_api(tmp_path):
+    assert needs_of(tmp_path, build_elf({}, notes=build_note(b"GNU", 3, b"build"))) == {}
 
 
 @pytest.mark.parametrize("wide", [False, True])
@@ -120,11 +139,11 @@ def test_passes_a_directory_within_its_floors(stage, capsys):
                      f"glibcxx floor 3.4.30: highest need 3.4.30 ({stage}/app)"]
 
 
-@pytest.mark.parametrize("suffix", [".tar.gz", ".tar.xz", ".zip"])
+@pytest.mark.parametrize("suffix", [".tar.gz", ".tar.xz", ".zip", ".apk", ".ipa"])
 def test_checks_inside_each_archive_a_glob_matches(stage, tmp_path, capsys, suffix):
     (stage / "lib" / "libnew.so").write_bytes(build_elf({"libc.so.6": ["GLIBC_2.43"]}))
     archive = tmp_path / f"app-1.0{suffix}"
-    if suffix == ".zip":
+    if not suffix.startswith(".tar"):
         with zipfile.ZipFile(archive, "w") as out:
             out.write(stage / "app", "app/app")
             out.write(stage / "lib" / "libnew.so", "app/lib/libnew.so")

@@ -38,10 +38,7 @@ jobs:
       # The shell sandbox's tests build real user namespaces, which Ubuntu 24.04
       # runners restrict; skipped, they would leave the sandbox uncovered.
       - name: Allow user namespaces
-        run: |
-          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
-            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          fi
+        run: sudo sysctl --ignore -w kernel.apparmor_restrict_unprivileged_userns=0
       - uses: $/actions/coverage
 
   fixture:
@@ -87,6 +84,8 @@ jobs:
     uses: $/.github/workflows/lint.yml
     permissions:
       contents: read
+    with:
+      inline-scripts: true
 
   compose:
     name: Compose
@@ -143,7 +142,7 @@ jobs:
       ccache: true
       cache-key: fixture-cpp
       # Skipped on Windows.
-      apt-packages: clang clang-tidy llvm
+      apt-packages: clang clang-tidy cppcheck llvm
       rolling-cache-paths: .tidy-cache
       # ci-phase on both runners, so its launcher is tested on Windows too.
       # The fixture is cleaned and built again, which must find every compile
@@ -170,6 +169,8 @@ jobs:
           ci-phase Tidy ci-clang-tidy -p build --cache-dir .tidy-cache
           ci-clang-tidy -p build --cache-dir .tidy-cache | tee tidy.log
           grep -q ", 0 checked, 0 failed" tidy.log
+          ci-phase Cppcheck ci-cppcheck -p build --enable all -- --suppress=missingIncludeSystem
+          ci-phase Headers ci-headers -p build --files tests/fixtures/cpp-app/
           ci-phase "Configure (coverage)" cmake -S tests/fixtures/cpp-app -B build-coverage -G Ninja \
             -DCMAKE_CXX_COMPILER=clang++ \
             "-DCMAKE_CXX_FLAGS=-fprofile-instr-generate -fcoverage-mapping" \
@@ -180,8 +181,16 @@ jobs:
       test-command: |
         ci-phase Test ctest --test-dir build --output-on-failure
         if [ "$RUNNER_OS" = Linux ]; then
+          ci-phase Sanitizers ci-sanitize --setup "cmake -S tests/fixtures/cpp-app -B {build} -G Ninja" \
+            --build "cmake --build {build}" -- ctest --test-dir {build} --output-on-failure
           ci-phase Coverage ci-cpp-coverage --object build-coverage/fixture_test --exclude '_test\.cpp$' \
             --fail-under regions=100 -- ctest --test-dir build-coverage --output-on-failure
+          # A space at the end of one line makes it a changed one
+          sed -i 's/if (x\[i\] != y\[i\]) {$/& /' tests/fixtures/cpp-app/fixture.cpp
+          ci-phase Mutation ci-mutation --base HEAD --source tests/fixtures/cpp-app/fixture.cpp \
+            --setup "cmake -S tests/fixtures/cpp-app -B build -G Ninja" --build "cmake --build build" \
+            -- ctest --test-dir build | tee mutation.log
+          grep -q "mutation: 1 caught, 0 missed" mutation.log
         fi
       artifact: fixture-cpp-${{ matrix.os }}
       artifact-path: build/fixture_test*
@@ -242,7 +251,7 @@ jobs:
   # The fixture built for macOS 11 on a newer runner, by the deployment target
   # alone, with CMake from Kitware's universal archive.
   cpp-macos-floor:
-    name: C++ (macOS deployment target)
+    name: C++ (macOS and iOS)
     uses: $/.github/workflows/cpp-build.yml
     permissions:
       contents: read
@@ -250,13 +259,22 @@ jobs:
       runs-on: macos-15
       macos-deployment-target: "11.0"
       cmake-version: 3.28.3
+      ios-sdk: iphoneos
+      ios-deployment-target: "15.0"
       build-command: |
         test "$(cmake --version | head -n 1)" = "cmake version 3.28.3"
         ci-phase Configure cmake -S tests/fixtures/cpp-app -B build
         ci-phase Build cmake --build build
+        ci-phase "Configure iOS" cmake -S tests/fixtures/ios-app -B build-ios -G Ninja \
+          -DCMAKE_TOOLCHAIN_FILE="$IOS_TOOLCHAIN_FILE"
+        ci-phase "Build iOS" cmake --build build-ios
+        mkdir -p build-ios/Payload && cp -R build-ios/Fixture.app build-ios/Payload/
+        (cd build-ios && zip -qry Fixture.ipa Payload)
       test-command: ci-phase Test ctest --test-dir build --output-on-failure
-      os-floors: macos:11.0
-      os-floor-paths: build/fixture_test
+      os-floors: macos:11.0 ios:15.0
+      os-floor-paths: |
+        build/fixture_test
+        build-ios/Fixture.ipa
 
   # The PS4 fixture cross-built with the OpenOrbis SDK, made into eboot.bin and
   # a .prx, and packaged and validated with the SDK's own tools, so the toolchain
@@ -303,6 +321,60 @@ jobs:
       test-command: test "$(head -c 20 build/fixture.nro | tail -c 4)" = NRO0
       artifact: fixture-switch
       artifact-path: build/fixture.nro
+
+  # The classic Mac fixture built three times in Retro68's pinned image, with
+  # its toolchain files for 68k, PowerPC and Carbon, each made into an app.
+  classic-mac:
+    name: Classic Mac
+    uses: $/.github/workflows/cpp-build.yml
+    permissions:
+      contents: read
+    with:
+      classic-mac: true
+      build-command: |
+        for target in 68K PPC CARBON; do
+          file="RETRO68_${target}_TOOLCHAIN_FILE"
+          ci-phase "Configure $target" cmake -S tests/fixtures/classic-mac-app -B "build/$target" \
+            -DCMAKE_TOOLCHAIN_FILE="${!file}"
+          ci-phase "Build $target" cmake --build "build/$target"
+        done
+      # A MacBinary's header has the type and creator at byte 65. A PowerPC app
+      # is a PEF, which starts Joy!peffpwpc, and a 68k one has no data fork.
+      test-command: |
+        for target in 68K PPC CARBON; do
+          test "$(head -c 73 "build/$target/Fixture.bin" | tail -c 8)" = APPLWFLO
+        done
+        test ! -s build/68K/Fixture.APPL
+        test "$(head -c 12 build/PPC/Fixture.pef)" = 'Joy!peffpwpc'
+        test "$(head -c 12 build/CARBON/Fixture.pef)" = 'Joy!peffpwpc'
+      artifact: fixture-classic-mac
+      artifact-path: build/*/Fixture.dsk
+
+  # The Android fixture built with the runner's NDK and packaged by ci-apk as a
+  # signed APK, then its floor read from the library inside. It uses the shared
+  # libc++, which ci-apk must find and add.
+  android:
+    name: Android
+    uses: $/.github/workflows/cpp-build.yml
+    permissions:
+      contents: read
+    with:
+      android-abi: arm64-v8a
+      android-ndk-version: "27"
+      build-command: |
+        ci-phase Configure cmake -S tests/fixtures/android-app -B build -G Ninja \
+          -DCMAKE_TOOLCHAIN_FILE="$ANDROID_TOOLCHAIN_FILE" -DANDROID_STL=c++_shared
+        ci-phase Build cmake --build build
+        ci-phase Package ci-apk --manifest tests/fixtures/android-app/AndroidManifest.xml \
+          --lib build/libfixture.so --assets tests/fixtures/android-app/assets \
+          --version-name 1.0 --version-code "$GITHUB_RUN_NUMBER" --out build/fixture.apk
+      test-command: |
+        unzip -l build/fixture.apk | tee files.txt
+        grep -q lib/arm64-v8a/libc++_shared.so files.txt
+        grep -q assets/readme.txt files.txt
+      os-floors: android:24
+      artifact: fixture-android
+      artifact-path: build/fixture.apk
 
   # The UWP fixture built with MSVC in uwp mode, and packaged by ci-msix as a
   # signed MSIX, with the VC++ runtime bundled and every import checked, as an
@@ -393,6 +465,8 @@ jobs:
       - cpp-macos-floor
       - ps4
       - switch
+      - classic-mac
+      - android
       - uwp
       - windows-test
       - attest

@@ -26,9 +26,7 @@ runs:
       env:
         LOCK: ${{ inputs.lock-file }}
       run: |
-        if [ ! -f "$LOCK" ]; then
-          echo "::error::$LOCK not found; pip-compile --generate-hashes --allow-unsafe a requirements-build.in listing build and the build backend"
-          exit 1
-        fi
+        missing="::error::$LOCK not found; pip-compile --generate-hashes --allow-unsafe a requirements-build.in listing build and the build backend"
+        [ -f "$LOCK" ] || { echo "$missing"; exit 1; }
         python -m pip install --quiet --disable-pip-version-check --require-hashes --no-deps -r "$LOCK"
         python -m build --no-isolation

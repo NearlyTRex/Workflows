@@ -4,10 +4,11 @@ Reads OS_FLOORS and OS_FLOOR_PATHS from the environment.
 
 OS_FLOORS       space-separated KIND:VERSION floors. glibc:2.35 and glibcxx:3.4.30 hold
                 each ELF's GLIBC_ and GLIBCXX_ symbol versions (any NAME_ prefix works),
-                macos:11.0 each Mach-O slice's minimum macOS, and windows:10.0 each PE's
-                OS and subsystem versions.
-OS_FLOOR_PATHS  newline-separated paths or globs: files, directories, and .zip or .tar
-                archives (gzip, bzip2 or xz), which are opened and checked inside.
+                macos:11.0 and ios:15.0 each Mach-O slice's minimum system, android:24 the API
+                level the NDK built each ELF for, and windows:10.0 each PE's OS and subsystem
+                versions.
+OS_FLOOR_PATHS  newline-separated paths or globs: files, directories, and .zip, .apk,
+                .aab, .ipa or .tar archives (gzip, bzip2 or xz), which are opened and checked inside.
 
 A binary asks for the system that built it unless told otherwise, so a runner image moving on
 raises every floor without a commit, and nothing fails until a player on the old system starts
@@ -22,13 +23,19 @@ import tarfile
 import tempfile
 import zipfile
 
+SHT_NOTE = 7
 SHT_GNU_VERNEED = 0x6ffffffe
-LC_VERSION_MIN_MACOSX = 0x24
+# The name and type of the note the NDK's startup code gives each binary, whose first word is
+# its API level.
+ANDROID_NOTE = (b"Android\0", 1)
 LC_BUILD_VERSION = 0x32
-PLATFORM_MACOS = 1
+# The older commands, one per system, and LC_BUILD_VERSION's platforms; 7 is the simulator.
+LC_VERSION_MINS = {0x24: "macos", 0x25: "ios"}
+PLATFORMS = {1: "macos", 2: "ios", 7: "ios"}
 # Universal binaries share 0xcafebabe with Java class files, whose next word is
 # a version number in the forties or more; a fat header counts its slices.
 MAX_FAT_SLICES = 30
+ZIP_SUFFIXES = (".zip", ".apk", ".aab", ".ipa")
 TAR_SUFFIXES = (".tar", ".tar.gz", ".tgz", ".tar.bz2", ".tbz2", ".tar.xz", ".txz")
 
 
@@ -101,12 +108,28 @@ def verneed_names(data, order, offset, count, strings):
     return names
 
 
+def android_api(data, order, offset, size):
+    """The API level in one ELF note section, or None if it holds no Android note."""
+    end = offset + size
+    while offset + 12 <= end:
+        name_size, desc_size, kind = struct.unpack_from(order + "III", data, offset)
+        name = data[offset + 12:offset + 12 + name_size]
+        desc = offset + 12 + (name_size + 3) // 4 * 4
+        if (name, kind) == ANDROID_NOTE:
+            return struct.unpack_from(order + "I", data, desc)[0]
+        offset = desc + (desc_size + 3) // 4 * 4
+    return None
+
+
 def elf_needs(data):
-    """{prefix: [version, ...]} from the ELF's version needs, prefixes lower-cased."""
+    """{prefix: [version, ...]} from the ELF's version needs, prefixes lower-cased, and its Android API."""
     order, shoff, shentsize, shnum, section_format = elf_layout(data)
     sections = [struct.unpack_from(section_format, data, shoff + i * shentsize) for i in range(shnum)]
     needs = {}
-    for _, kind, _, _, offset, _, link, count in sections:
+    for _, kind, _, _, offset, size, link, count in sections:
+        api = android_api(data, order, offset, size) if kind == SHT_NOTE else None
+        if api is not None:
+            needs["android"] = [(api,)]
         if kind != SHT_GNU_VERNEED:
             continue
         for name in verneed_names(data, order, offset, count, sections[link][4]):
@@ -122,7 +145,7 @@ def decode_macho_version(packed):
 
 
 def macho_slice_minimum(data, start):
-    """The minimum macOS one Mach-O slice names, or None if it names none."""
+    """The system one Mach-O slice is for and its minimum version, or None if it names neither."""
     magic, = struct.unpack_from("<I", data, start)
     count, = struct.unpack_from("<I", data, start + 16)
     command = start + (32 if magic == 0xfeedfacf else 28)
@@ -130,16 +153,16 @@ def macho_slice_minimum(data, start):
         kind, size = struct.unpack_from("<II", data, command)
         if kind == LC_BUILD_VERSION:
             platform, minimum = struct.unpack_from("<II", data, command + 8)
-            if platform == PLATFORM_MACOS:
-                return decode_macho_version(minimum)
-        elif kind == LC_VERSION_MIN_MACOSX:
-            return decode_macho_version(struct.unpack_from("<I", data, command + 8)[0])
+            if platform in PLATFORMS:
+                return PLATFORMS[platform], decode_macho_version(minimum)
+        elif kind in LC_VERSION_MINS:
+            return LC_VERSION_MINS[kind], decode_macho_version(struct.unpack_from("<I", data, command + 8)[0])
         command += size
     return None
 
 
-def macho_minimums(data):
-    """Each slice's minimum macOS: one for a thin file, one per slice for a universal one."""
+def macho_needs(data):
+    """{system: [version, ...]}: one version for a thin file, one per slice for a universal one."""
     magic, = struct.unpack_from(">I", data, 0)
     if magic in (0xcafebabe, 0xcafebabf):
         count, = struct.unpack_from(">I", data, 4)
@@ -147,7 +170,10 @@ def macho_minimums(data):
         offsets = [struct.unpack_from(offset_format, data, 8 + i * entry_size + 8)[0] for i in range(count)]
     else:
         offsets = [0]
-    return [macho_slice_minimum(data, offset) for offset in offsets]
+    needs = {}
+    for system, version in filter(None, (macho_slice_minimum(data, offset) for offset in offsets)):
+        needs.setdefault(system, []).append(version)
+    return needs
 
 
 def pe_minimum(data):
@@ -181,8 +207,7 @@ def file_needs(path):
     if data[:4] == b"\x7fELF":
         return elf_needs(data)
     if is_macho(data):
-        minimums = [m for m in macho_minimums(data) if m is not None]
-        return {"macos": minimums} if minimums else {}
+        return macho_needs(data)
     if is_pe(data):
         return {"windows": [pe_minimum(data)]}
     return {}
@@ -199,7 +224,7 @@ def tree_files(directory, label):
 
 def unpack(path, into):
     """Extract an archive into a directory, keeping its entries inside it."""
-    if path.endswith(".zip"):
+    if path.endswith(ZIP_SUFFIXES):
         with zipfile.ZipFile(path) as archive:
             archive.extractall(into)
     else:
@@ -211,7 +236,7 @@ def binaries(path, scratch):
     """(path, label) for each file a path names: itself, its tree, or an archive's contents."""
     if os.path.isdir(path):
         yield from tree_files(path, path)
-    elif path.endswith(TAR_SUFFIXES + (".zip",)):
+    elif path.endswith(TAR_SUFFIXES + ZIP_SUFFIXES):
         into = tempfile.mkdtemp(dir=scratch)
         unpack(path, into)
         yield from tree_files(into, path)

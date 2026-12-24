@@ -1,0 +1,36 @@
+name: Build target
+description: >-
+  Checks that cpp-build's inputs name one target its runner can build for, before anything builds
+  for the runner itself instead, and exports the classic Mac toolchain files. See
+  check_build_target.py.
+
+inputs:
+  container:
+    default: ""
+  devkitpro:
+    default: ""
+  linux-image:
+    default: ""
+  classic-mac:
+    default: "false"
+  android-abi:
+    default: ""
+  ios-sdk:
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        SCRIPT: ${{ github.action_path }}/check_build_target.py
+        CONTAINER: ${{ inputs.container }}
+        DEVKITPRO_PLATFORM: ${{ inputs.devkitpro }}
+        LINUX_IMAGE: ${{ inputs.linux-image }}
+        CLASSIC_MAC: ${{ inputs.classic-mac }}
+        ANDROID_ABI: ${{ inputs.android-abi }}
+        IOS_SDK: ${{ inputs.ios-sdk }}
+      # The runner's own Python. On Windows python3 can be the Microsoft Store stub.
+      run: |
+        if [ "$RUNNER_OS" = Windows ]; then python="python"; else python="python3"; fi
+        "$python" "$SCRIPT"

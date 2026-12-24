@@ -1,0 +1,12 @@
+name: yamllint
+description: >-
+  Lints every tracked YAML file, by the repo's own yamllint config, or without one for errors only.
+  Needs setup-tools first. See run_yamllint.py.
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        SCRIPT: ${{ github.action_path }}/run_yamllint.py
+      run: python3 "$SCRIPT" "$RUNNER_TEMP/workflow-tools/bin/yamllint"

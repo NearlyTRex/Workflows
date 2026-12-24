@@ -1,5 +1,6 @@
 
 import datetime
+import hashlib
 import json
 
 import pytest
@@ -160,15 +161,69 @@ def test_now_defaults_to_the_clock(tmp_path, monkeypatch, capsys):
     assert "is current" in capsys.readouterr().out
 
 
+INDEX = json.dumps({"manifests": [{"digest": "sha256:image"}, {"digest": "sha256:attestation"}]}).encode()
+INDEX_DIGEST = "sha256:" + hashlib.sha256(INDEX).hexdigest()
+
+
+def retro68_pages(built):
+    return {**PAGES, f"{tools.GHCR}manifests/latest": INDEX,
+            f"{tools.GHCR}manifests/sha256:image": json.dumps({"config": {"digest": "sha256:config"}}).encode(),
+            f"{tools.GHCR}blobs/sha256:config": json.dumps({"created": built}).encode()}
+
+
+def test_the_real_workflow_pins_a_retro68_image():
+    assert len(tools.RETRO68_IMAGE.findall(tools.CPP_BUILD_WORKFLOW.read_text())) == 1
+
+
+@pytest.mark.parametrize("pinned, built, status, said", [
+    (INDEX_DIGEST, "2026-11-01T18:51:22.123456789Z", 0, "classic-mac (ghcr.io/autc04/retro68:latest) is current"),
+    ("sha256:" + "a" * 64, "2026-11-18T18:51:22.123456789Z", 0, "is current"),
+    ("sha256:" + "a" * 64, "2026-11-01T18:51:22.123456789Z", 1,
+     "::error file=cpp-build.yml::ghcr.io/autc04/retro68:latest was rebuilt on 2026-11-01. Move cpp-build.yml's "
+     f"classic-mac to ghcr.io/autc04/retro68:latest@{INDEX_DIGEST}."),
+])
+def test_a_rebuilt_retro68_image_fails_once_it_has_settled(tmp_path, monkeypatch, capsys, pinned, built, status, said):
+    monkeypatch.setattr(tools, "ROOT", tmp_path)
+    workflow = cpp_build_pinning(tmp_path, "20260219")
+    workflow.write_text(f"{workflow.read_text()}'ghcr.io/autc04/retro68:latest@{pinned}'\n")
+    assert tools.main(retro68_pages(built).__getitem__, workflow_pinning(tmp_path, "6.10.0"),
+                      openorbis_pinning(tmp_path, "0.5.4"), workflow, now=NOW) == status
+    assert said in capsys.readouterr().out
+
+
+class Web:
+    """Stands in for urlopen: answers every request with one body and keeps the requests."""
+
+    def __init__(self, body):
+        self.body, self.requests = body, []
+
+    def __call__(self, request, timeout):
+        assert timeout == 30
+        self.requests.append(request)
+        return self
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def read(self):
+        return self.body
+
+
 def test_fetch_reads_the_url(monkeypatch):
-    class Response:
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *exc):
-            return False
-
-        def read(self):
-            return b"body"
-    monkeypatch.setattr(tools.urllib.request, "urlopen", lambda url, timeout: Response())
+    web = Web(b"body")
+    monkeypatch.setattr(tools.urllib.request, "urlopen", web)
     assert tools.fetch("https://example.test") == b"body"
+    assert web.requests[0].header_items() == []
+
+
+def test_fetch_gives_ghcr_a_token_that_redirects_do_not_get(monkeypatch):
+    web = Web(b'{"token": "t0k"}')
+    monkeypatch.setattr(tools.urllib.request, "urlopen", web)
+    tools.fetch(f"{tools.GHCR}manifests/latest")
+    assert [request.full_url for request in web.requests] == [tools.GHCR_TOKEN, f"{tools.GHCR}manifests/latest"]
+    manifest = web.requests[-1]
+    assert manifest.unredirected_hdrs == {"Authorization": "Bearer t0k"}
+    assert manifest.headers == {"Accept": tools.OCI}

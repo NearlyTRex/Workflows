@@ -29,6 +29,19 @@ def in_repo(tmp_path, monkeypatch):
      ["baseline no-print raised from 0 to 1"]),
     ({"architecture_sources": ["src"]}, {"architecture_sources": ["src"], "baseline": {"component-cycles": 2}},
      ["baseline component-cycles raised from 0 to 2"]),
+    ({"design_sources": ["src"]}, {"design_sources": ["src"], "baseline": {"dead-code": 2}},
+     ["baseline dead-code raised from 0 to 2"]),
+    ({"design_sources": ["src"], "type_sources": ["src"]}, {"design_sources": ["src"], "baseline": {"types": 2}},
+     ["baseline types raised from 0 to 2", "type_sources no longer holds src"]),
+    ({"design_sources": ["src"]}, {"design_sources": ["src"], "max_complexity": 20, "dead_code_allowed": ["on_*"]},
+     ["max_complexity raised from 12 to 20", "dead_code_allowed now also excuses on_*"]),
+    ({"design_sources": ["src"], "dependency_sources": ["src"]}, {"design_sources": ["src"], "baseline": {"unfinished": 1, "dependencies": 2}},
+     ["baseline unfinished raised from 0 to 1", "baseline dependencies raised from 0 to 2", "dependency_sources no longer holds src"]),
+    ({"approved_dependencies": ["a"]}, {"approved_dependencies": ["a", "b"], "baseline": {"approved-dependencies": 1}},
+     ["baseline approved-dependencies raised from 0 to 1", "approved_dependencies now also excuses b"]),
+    ({"approved_dependencies": ["a"]}, {"suites": []}, ["approved_dependencies emptied, which approves any package"]),
+    ({"shuffle": True}, {"suites": []}, ["shuffle turned off"]),
+    ({}, {"type_mode": "basic"}, ["type_mode loosened from standard to basic"]),
     ({}, {"max_lines": 1000}, ["max_lines raised from 900 to 1000"]),
     ({"min_test_files": 20}, {"suites": []}, ["min_test_files lowered from 20 to 1"]),
     ({"doc_max_lines": 3}, {"doc_max_lines": 0}, ["doc_max_lines raised from 3 to inf"]),
@@ -53,6 +66,11 @@ def test_a_loosened_testrex_setting_is_found(in_repo, old, new, expected):
     ({"suites": ["unit"]}, {"suites": ["unit"], "standards": ["no-print"], "baseline": {"no-print": 9}}),
     ({"suites": ["unit"]}, {"suites": ["unit"], "architecture_sources": ["src"], "baseline": {"god-modules": 9}}),
     ({"suites": ["unit"]}, {"suites": ["unit"], "wrappers": {"open": "x"}, "wrapper_modules": ["src/a.py"]}),
+    ({"suites": ["unit"]}, {"suites": ["unit"], "design_sources": ["src"], "dead_code_allowed": ["on_*"],
+                            "type_sources": ["src"], "baseline": {"duplication": 4, "types": 9}}),
+    ({"suites": ["unit"]}, {"suites": ["unit"], "approved_dependencies": ["a", "b"], "shuffle": True}),
+    ({"type_mode": "basic"}, {"type_mode": "strict"}),
+    ({"type_mode": "gone"}, {"type_mode": "basic"}),
     ({"max_lines": 900}, {"max_lines": 500, "min_test_files": 3, "doc_max_lines": 3}),
     ({}, {"suites": ["unit"], "tests_not_required": []}),
 ])
@@ -88,6 +106,16 @@ def test_settings_are_read_from_each_file_that_holds_them():
         ("sub/ruff.toml", "ruff extend-exclude now also holds b")]
 
 
+@pytest.mark.parametrize("old, expected", [
+    ("[tool.testrex]\n", []), ('[tool.testrex]\ndependency_sources = ["src"]\n', ["deptry ignore now also holds DEP002"]),
+    ("[tool.deptry]\n", ["deptry ignore now also holds DEP002"]),
+])
+def test_what_deptry_passes_over_may_come_with_turning_it_on(old, expected):
+    new = '[tool.testrex]\ndependency_sources = ["src"]\n[tool.deptry]\nignore = ["DEP002"]\n'
+
+    assert messages(guard.settings_findings([change("pyproject.toml", old, new)])) == expected
+
+
 @pytest.mark.parametrize("path,old,new,expected", [
     ("gates.sh", "coverage_floor=32.1\n", "coverage_floor=30\n", ["coverage_floor lowered from 32.1 to 30"]),
     ("gates.sh", "x --cov-fail-under 100\n", "x\n", ["cov-fail-under removed; it was 100"]),
@@ -95,6 +123,14 @@ def test_settings_are_read_from_each_file_that_holds_them():
     ("ci.yml", 'coverage-fail-under: "95"\n', 'coverage-fail-under: "99"\n', []),
     ("pyproject.toml", "fail_under = 90\n", "fail_under = 80\n", ["fail_under lowered from 90 to 80"]),
     ("notes.md", "floor: 9\n", "floor: 1\n", []),
+    ("ci.yml", "ci-cppcheck -p build --allowed 3\n", "ci-cppcheck -p build --allowed 4\n",
+     ["allowed findings raised from 3 to 4"]),
+    ("ci.yml", "mutation-source: src\n", "mutation-source: src\nmutation-allowed: \"2\"\n",
+     ["allowed findings raised from 0 to 2"]),
+    ("ci.yml", "ci-headers -p build\n", "ci-headers -p build --allowed 2\n", ["allowed findings raised from 0 to 2"]),
+    ("ci.yml", "ci-mutation --allowed=3 -- x\n", "ci-mutation --allowed=2 -- x\n", []),
+    ("ci.yml", "build\n", "ci-cppcheck --allowed 12\n", []),
+    ("ci.yml", "ci-cppcheck --allowed 3\n", "ci-cppcheck -j 2 --allowed 3\n", []),
     ("gates.sh", "floor=9\n", None, []),
 ])
 def test_a_lowered_floor_is_found(path, old, new, expected):
@@ -129,6 +165,22 @@ def test_a_workflow_that_checks_less_is_found():
         (6, "lets a check be skipped or fail: - run: pytest || true")]
 
 
+def test_a_check_a_workflow_no_longer_runs_is_found():
+    old = "ci-sanitize --build x -- y\nci-phase Headers ci-headers -p build\nci-phase Test ctest\n"
+    found = guard.workflow_findings([change(".github/workflows/ci.yml", old, "ci-headers -p out\n")])
+
+    assert [finding.message for finding in found] == ["no longer runs ci-sanitize"]
+
+
+def test_a_package_deptry_newly_passes_over_is_found():
+    old = {"ignore": ["DEP003"], "per_rule_ignores": {"DEP002": ["a"]}}
+    new = {"ignore": ["DEP003", "DEP001"], "per_rule_ignores": {"DEP002": ["a", "b"]}, "extend_exclude": ["src"]}
+
+    assert guard.deptry_problems(old, new) == [
+        "deptry ignore now also holds DEP001", "deptry per_rule_ignores now also holds DEP002: b", "deptry extend_exclude now also holds src"]
+    assert guard.deptry_problems(new, old) == []
+
+
 def test_a_changed_linter_config_and_a_longer_ignore_list_are_found():
     found = guard.config_findings([
         change(".clang-tidy", "Checks: a\n", "# why\nChecks: b\n"),
@@ -153,6 +205,8 @@ def test_a_changed_linter_config_and_a_longer_ignore_list_are_found():
     ("a.test.cpp", 'GTEST_SKIP() << "later";'),
     ("a.ts", "// @ts-ignore"),
     ("a.js", "/* eslint-disable no-console */"),
+    ("a.cpp", "// jscpd:ignore-start"),
+    ("a.cpp", "x = 1; // no-mutate: logging"),
     ("a.test.js", 'it.skip("works", () => {});'),
     ("a.lua", "-- luacheck: ignore"),
     ("a.sh", "# shellcheck disable=SC2086"),
