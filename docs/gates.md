@@ -53,8 +53,8 @@ rather than met:
 - **Workflows:** a reusable workflow, action or `ci-` check no longer called, a check switched off,
   or a step allowed to fail.
 - **Linter configs:** any change to one, such as `.clang-tidy`, and any addition to an ignore
-  list, such as `.trivyignore`. It can't tell whether a changed config is stricter, so a person
-  looks at it.
+  list, such as `.trivyignore` or `.pip-audit-ignore`. It can't tell whether a changed config is
+  stricter, so a person looks at it.
 - **Suppressions:** a new comment that silences a linter, type checker, scanner or coverage, or a
   new skipped or disabled test. Moving one is fine.
 - **Tests:** fewer than before, unless the code they cover was deleted too.

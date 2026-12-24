@@ -1,6 +1,8 @@
-"""audit_locks.py, with a stand-in for pip-audit that fails the files named bad."""
+"""audit_locks.py, with a stand-in for pip-audit that reports what each file is said to hold."""
 
+import json
 import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -8,40 +10,115 @@ from script_helpers import load_script
 
 audit = load_script("actions/pip-audit/audit_locks.py")
 
+UNFIXED = {"id": "CVE-1", "fix_versions": [], "aliases": ["GHSA-a"]}
+FIXED = {"id": "CVE-2", "fix_versions": ["1.9", "2.1"], "aliases": []}
+
 
 @pytest.fixture
-def audited(tmp_path, monkeypatch):
-    """A function that runs main beside a.txt, b.txt and bad.txt: (status, the files audited)."""
+def audited(tmp_path, monkeypatch, capsys):
+    """A function that runs main where a.txt and b.txt are clean, and other files hold what is given:
+    (status, the files audited, the lines printed)."""
     monkeypatch.chdir(tmp_path)
-    for name in ("b.txt", "a.txt", "bad.txt"):
+    for name in ("b.txt", "a.txt"):
         (tmp_path / name).touch()
 
-    def run_main(files):
+    def run_main(files, ignored=None, **found):
+        if ignored is not None:
+            (tmp_path / ".pip-audit-ignore").write_text(ignored, encoding="utf-8")
         seen = []
 
         def run(command, **_):
-            assert command[:-1] == ["pip-audit", *audit.OPTIONS]
-            seen.append(command[-1])
-            return subprocess.CompletedProcess(command, int("bad" in command[-1] or "gone" in command[-1]))
-        return audit.main(["pip-audit"], {"FILES": files}, run), seen
+            *start, _output, report, _file, name = command
+            assert start == ["pip-audit", *audit.OPTIONS]
+            seen.append(name)
+            if name == "gone.txt":
+                return subprocess.CompletedProcess(command, 1)
+            vulnerabilities = found.get(name.removesuffix(".txt"), [])
+            packages = [{"name": "clean", "version": "1.0", "vulns": []}, {"name": "pillow", "version": "2.0", "vulns": vulnerabilities}]
+            Path(report).write_text(json.dumps({"dependencies": packages}), encoding="utf-8")
+            return subprocess.CompletedProcess(command, int(bool(vulnerabilities)))
+        status = audit.main(["pip-audit"], {"FILES": files}, run)
+        return status, seen, capsys.readouterr().out.splitlines()
     return run_main
 
 
-def test_each_lock_is_audited_by_itself(audited, capsys):
-    assert audited("b.txt  a.txt\n") == (0, ["b.txt", "a.txt"])
-    assert capsys.readouterr().out == "::group::b.txt\n::endgroup::\n::group::a.txt\n::endgroup::\n"
+def test_each_lock_is_audited_by_itself(audited):
+    assert audited("b.txt  a.txt\n") == (
+        0, ["b.txt", "a.txt"], ["::group::b.txt", "::endgroup::", "::group::a.txt", "::endgroup::"])
 
 
-def test_one_that_fails_does_not_hide_the_next(audited, capsys):
-    assert audited("bad.txt gone.txt a.txt") == (1, ["bad.txt", "gone.txt", "a.txt"])
-    assert capsys.readouterr().out.splitlines()[-2:] == [
-        f"::error file={name}::pip-audit found a vulnerable or unauditable requirement in {name}" for name in ("bad.txt", "gone.txt")]
+def test_one_that_fails_does_not_hide_the_next(audited):
+    status, seen, lines = audited("bad.txt gone.txt a.txt", bad=[FIXED])
+
+    assert (status, seen) == (1, ["bad.txt", "gone.txt", "a.txt"])
+    assert lines[-2:] == [
+        "::error file=bad.txt::pillow 2.0 has CVE-2: upgrade to 1.9 or 2.1",
+        "::error file=gone.txt::pip-audit could not audit this file; its output above says why"]
+
+
+def test_a_failure_with_nothing_found_is_not_a_pass():
+    def run(command, **_):
+        Path(command[-3]).write_text('{"dependencies": [{"name": "odd", "skip_reason": "not on PyPI"}]}', encoding="utf-8")
+        return subprocess.CompletedProcess(command, 1)
+
+    assert audit.read_vulnerabilities("pip-audit", "a.txt", run) is None
 
 
 def test_a_glob_stands_for_each_file_it_matches(audited):
-    assert audited("?.txt") == (0, ["a.txt", "b.txt"])
+    assert audited("?.txt")[:2] == (0, ["a.txt", "b.txt"])
 
 
-def test_nothing_to_audit_is_not_a_pass(audited, capsys):
-    assert audited(" ") == (1, [])
-    assert capsys.readouterr().out == "::error::no requirements files to audit\n"
+def test_nothing_to_audit_is_not_a_pass(audited):
+    assert audited(" ") == (1, [], ["::error::no requirements files to audit"])
+
+
+def test_one_without_a_fix_fails_until_it_is_accepted(audited):
+    status, _, lines = audited("bad.txt", bad=[UNFIXED])
+
+    assert status == 1
+    assert lines[-1].startswith("::error file=bad.txt::pillow 2.0 has CVE-1, which no version fixes yet: do without the package")
+
+
+@pytest.mark.parametrize("name", ["CVE-1", "cve-1", "GHSA-a"])
+def test_an_accepted_one_without_a_fix_passes_and_is_mentioned(audited, name):
+    status, _, lines = audited("bad.txt a.txt", f"# accepted\n\n{name}  # unreachable\n", bad=[UNFIXED])
+
+    assert status == 0
+    assert "ignored: pillow 2.0 has CVE-1, which no version fixes yet" in lines
+
+
+def test_accepting_one_does_not_accept_another(audited):
+    status, _, lines = audited("bad.txt", "CVE-1  # unreachable\n", bad=[UNFIXED, {**UNFIXED, "id": "CVE-3", "aliases": []}])
+
+    assert status == 1
+    assert [line for line in lines if line.startswith("::error")] == [
+        line for line in lines if "CVE-3" in line]
+
+
+def test_an_accepted_one_fails_once_it_has_a_fix(audited):
+    status, _, lines = audited("bad.txt", "CVE-2  # unreachable\n", bad=[FIXED])
+
+    assert (status, lines[-1]) == (
+        1, "::error file=bad.txt::pillow 2.0 has CVE-2: upgrade to 1.9 or 2.1, and delete it from .pip-audit-ignore")
+
+
+def test_an_accepted_one_no_file_has_any_more_fails(audited):
+    status, _, lines = audited("a.txt b.txt", "# why\nCVE-1  # unreachable\n")
+
+    assert (status, lines[-1]) == (
+        1, "::error file=.pip-audit-ignore,line=2::no audited file has CVE-1 any more: delete this line")
+
+
+def test_a_file_that_could_not_be_audited_may_still_have_it(audited):
+    status, _, lines = audited("gone.txt", "CVE-1  # unreachable\n")
+
+    assert status == 1
+    assert not any("any more" in line for line in lines)
+
+
+@pytest.mark.parametrize("line", ["CVE-1", "CVE-1  #"])
+def test_accepting_one_takes_a_reason(audited, line):
+    status, _, lines = audited("bad.txt", line, bad=[UNFIXED])
+
+    assert (status, lines[-1]) == (
+        1, "::error file=.pip-audit-ignore,line=1::say why CVE-1 is safe to ignore: `CVE-1  # reason`")
