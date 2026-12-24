@@ -34,6 +34,10 @@
     subprocesses or pytest-xdist workers (`test-command: pytest -n auto`), are combined before
     the report.
 
+- **Changed lines:** with `changed_line_coverage = true` in its `[tool.testrex]`, a repo's pull
+  request also fails when a line it wrote or edited isn't run by a test, however low
+  `coverage-fail-under` is. pytest-testrex does the checking, so `coverage` must be on.
+
 - **Mutation:** `mutation-source` names the code whose changed lines a pull request's tests must
   notice breaking. See [mutation testing](gates.md#mutation-testing).
 

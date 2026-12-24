@@ -89,6 +89,73 @@ python3 ~/Repositories/Workflows/actions/gate-guard/gate_guard.py --base origin/
 The label makes loosening a gate visible; it doesn't prevent it. An agent that uses its owner's `gh`
 login can add the label, so give it a token that can't when that matters.
 
+## Running the gates before a push
+
+One command runs what a repo's pull requests are checked with, quickest first, and stops at the first
+failure with what to fix:
+
+```bash
+python3 ~/Repositories/Workflows/scripts/gates.py              # in the repo to check
+python3 ~/Repositories/Workflows/scripts/gates.py --list       # what it would run
+python3 ~/Repositories/Workflows/scripts/gates.py --only Tests
+```
+
+```text
+ok    Ruff (0.1s)
+ok    Gate Guard (0.2s)
+FAIL  Tests (41.3s)
+Tests failed:
+src/shop.py:52: return refund(order)
+```
+
+It reads the repo's `.github/workflows`, so there is no second list to keep up to date: the gates are
+those `lint`, `security`, `gate-guard` and `python-ci` are called for, with the same inputs. Edits
+and new files count, committed or not.
+
+- **Tools.** The first run installs them, and the repo's locked test requirements, under
+  `~/.cache/nearlytrex-workflows`, and later ones only when a lock changes. The scripts are those of
+  this checkout, so keep it on the release the repo pins.
+
+- **Skipped here.** `actionlint`, `gitleaks` and `pwsh` run when they are installed. A job that needs
+  GitHub, such as CodeQL, is named at the end. `python-ci`'s `commands` are never run, since they
+  often install things.
+
+- **A build of its own.** A C++ repo, or any check GitHub runs in a job's own steps, is named in the
+  repo's `pyproject.toml`, and runs after the tests:
+
+  `[tool.workflows.gates]` then `"C++" = "./gates.sh"`
+
+- **Loosening on purpose.** `--gate-change` does what the label does on a pull request.
+
+### In an agent's hook
+
+With `--hook` an agent can't say it is done while a gate fails: the failure is handed back to it. For
+Claude Code, in the repo's `.claude/settings.json`:
+
+```json
+{
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ~/Repositories/Workflows/scripts/gates.py --hook",
+            "timeout": 900
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+In a repo with `mutation-source`, `--skip Mutation` leaves the slowest gate to the pull request. Any
+other agent that runs a command when it finishes can use it too: exit status 2 means a gate failed,
+and standard error says why. Nothing runs on a branch without changes, or when nothing changed since
+the last run. So an agent that can't fix a failure, and stops without changing anything, is let go
+rather than sent around for ever; the pull request still fails.
+
 ## Mutation testing
 
 Coverage says a line ran, not that a test would fail if it were wrong. `ci-mutation` checks that: it
@@ -109,11 +176,10 @@ with:
   mutation-test-command: python -m pytest -x -q tests/unit
 ```
 
-In [`cpp-build`](cpp.md) it is a command, and needs the commit the pull request is merged onto:
+In [`cpp-build`](cpp.md) it is a command, compared with the commit the pull request is merged onto:
 
 ```yaml
 with:
-  fetch-depth: 2
   test-command: |
     ci-phase Mutation ci-mutation --base HEAD^1 --source src \
       --setup "cmake -S . -B build -G Ninja" --build "cmake --build build" \

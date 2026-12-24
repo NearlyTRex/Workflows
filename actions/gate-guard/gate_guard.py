@@ -108,19 +108,22 @@ HIGHER_IS_LOOSER = {"max_lines": 900, "max_function_lines": 40, "max_nesting": 3
                     "max_dependencies": 20, "hub_dependents": 20, "max_hub_dependencies": 5,
                     "max_complexity": 12, "max_parameters": 6, "max_methods": 30, "min_duplicate_tokens": 70}
 CHECKS_ON = {"ruff": True, "pylint_source": True, "require_tests": True, "check_coverage_config": True,
-             "block_network": True, "ruff_format": False, "shuffle": False}
+             "block_network": True, "ruff_format": False, "shuffle": False,
+             "changed_line_coverage": False}
 FEWER_IS_LOOSER = ("suites", "integration_suites", "library_rules", "signature_packages", "sealed_programs",
                    "standards", "library_targets", "require_tests_for", "js_sources", "lua_sources", "cpp_sources",
-                   "architecture_sources", "design_sources", "type_sources", "dependency_sources",
+                   "architecture_sources", "design_sources", "type_sources", "js_type_sources", "dependency_sources",
                    "js_test_patterns", "lua_test_patterns", "cpp_test_patterns")
 PATH_LISTS = ("library_targets", "require_tests_for", "js_sources", "lua_sources", "cpp_sources", "architecture_sources",
-              "design_sources", "type_sources", "dependency_sources")
+              "design_sources", "type_sources", "js_type_sources", "dependency_sources")
 MORE_IS_LOOSER = ("tests_not_required", "wrapper_modules", "command_paths", "data_dirs", "meta_dirs",
-                  "coverage_omit_allowed", "coverage_exclude_allowed", "dead_code_allowed", "approved_dependencies")
+                  "coverage_omit_allowed", "coverage_exclude_allowed", "dead_code_allowed", "js_entries",
+                  "approved_dependencies")
 
-# The setting each list of exceptions is an exception to; adding both at once loosens nothing
-EXCUSES_FROM = {"wrapper_modules": "wrappers", "command_paths": "standards", "dead_code_allowed": "design_sources",
-                "approved_dependencies": "approved_dependencies"}
+# The settings each list of exceptions is an exception to; adding both at once loosens nothing
+EXCUSES_FROM = {"wrapper_modules": ["wrappers"], "command_paths": ["standards"], "dead_code_allowed": ["design_sources"],
+                "js_entries": ["design_sources"], "approved_dependencies": ["approved_dependencies"],
+                "tests_not_required": ["library_targets", "require_tests_for"]}
 
 # How strictly types are checked, the loosest first
 TYPE_MODES = ("basic", "standard", "strict")
@@ -132,7 +135,8 @@ ENABLED_BY = {"documented": "doc_style", "doc-sections": "doc_style", "doc-parap
               "god-modules": "architecture_sources", "layers": "layers",
               "complexity": "design_sources", "function-size": "design_sources", "parameters": "design_sources",
               "class-size": "design_sources", "duplication": "design_sources", "dead-code": "design_sources",
-              "unfinished": "design_sources", "types": "type_sources", "dependencies": "dependency_sources",
+              "unused-exports": "design_sources", "unfinished": "design_sources", "types": "type_sources",
+              "script-types": "js_type_sources", "dependencies": "dependency_sources",
               "approved-dependencies": "approved_dependencies"}
 
 
@@ -179,7 +183,7 @@ def list_problems(old, new):
             dropped = [item for item in old[name] if item not in new.get(name, [])]
             found += [f"{name} no longer holds {item}" for item in dropped if name not in PATH_LISTS or exists(item)]
     found += [f"{name} now also excuses {item}" for name in MORE_IS_LOOSER
-              if name not in EXCUSES_FROM or old.get(EXCUSES_FROM[name])
+              if name not in EXCUSES_FROM or any(map(old.get, EXCUSES_FROM[name]))
               for item in new.get(name, []) if item not in old.get(name, [])]
     if old.get("approved_dependencies") and not new.get("approved_dependencies"):
         found.append("approved_dependencies emptied, which approves any package")

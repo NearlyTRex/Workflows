@@ -9,6 +9,9 @@ without opening the log. A parallel run (pytest-xdist workers, or `patch = subpr
 data file per process, which are combined before the report. When coverage measured nothing but test files, which always run, the
 total says nothing about the code; that only warns, since it can't tell a mistake from a repo
 whose code really is all tests.
+
+A repo with changed_line_coverage on in its [tool.testrex] also has pytest-testrex check that every
+line its branch changed was run, whatever the total.
 """
 
 import json
@@ -26,6 +29,18 @@ def has_own_config():
         return True
     pyproject = Path("pyproject.toml")
     return pyproject.is_file() and re.search(r"(?m)^\[tool\.coverage", pyproject.read_text(encoding="utf-8")) is not None
+
+
+CHANGED_LINES = re.compile(r"(?m)^changed_line_coverage\s*=\s*true\b")
+
+
+def changed_lines():
+    """Have pytest-testrex check the changed lines when the repo asks: (its status, what it said)."""
+    pyproject = Path("pyproject.toml")
+    if not (pyproject.is_file() and CHANGED_LINES.search(pyproject.read_text(encoding="utf-8"))):
+        return 0, ""
+    done = subprocess.run([sys.executable, "-m", "pytest_testrex.changed_lines"], capture_output=True, text=True, check=False)
+    return done.returncode, done.stdout + done.stderr
 
 
 def coverage(*arguments, **options):
@@ -79,12 +94,16 @@ def main(env=None):
     status = coverage("report", f"--fail-under={fail_under}", "--show-missing", "--skip-covered").returncode
     if warning := only_tests_warning():
         print(warning)
+    changed_status, said = changed_lines()
+    print(said, end="")
     if step_summary := env.get("GITHUB_STEP_SUMMARY"):
         table = coverage("report", "--format=markdown", "--show-missing", "--skip-covered",
                          capture_output=True, text=True).stdout
         with open(step_summary, "a", encoding="utf-8") as out:
             out.write(f"### Coverage (minimum {fail_under}%)\n\n{table}")
-    return status
+            if said:
+                out.write(f"\n```text\n{said}```\n")
+    return status or changed_status
 
 
 if __name__ == "__main__":

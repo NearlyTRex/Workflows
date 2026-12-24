@@ -51,9 +51,11 @@ on:
         type: string
         default: "false"
       fetch-depth:
-        description: Commits of history to fetch; 0 for all, which git describe needs
+        description: >-
+          Commits of history to fetch; 0 for all, which git describe needs. 2 holds the commit a pull
+          request is merged onto, which the checks of changed code compare with
         type: number
-        default: 1
+        default: 2
       local-tag:
         description: >-
           Tag the checked-out commit with this, locally and never pushed, before building. For a
