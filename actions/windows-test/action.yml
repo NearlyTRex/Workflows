@@ -23,10 +23,7 @@ runs:
       env:
         SCRIPT: ${{ github.action_path }}/run_windows_tests.py
         BUNDLE: ${{ inputs.bundle }}
-        PAGE_HEAP: ${{ inputs.page-heap }}
+        PAGE_HEAP: ${{ inputs.page-heap == 'true' && '--page-heap' || '' }}
         TIMEOUT: ${{ inputs.timeout }}
       # The runner's own Python; the script needs nothing beyond the standard library.
-      run: |
-        options=(--timeout "$TIMEOUT")
-        if [ "$PAGE_HEAP" = true ]; then options+=(--page-heap); fi
-        python "$SCRIPT" "$BUNDLE" "${options[@]}"
+      run: python "$SCRIPT" "$BUNDLE" --timeout "$TIMEOUT" ${PAGE_HEAP:+"$PAGE_HEAP"}

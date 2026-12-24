@@ -21,6 +21,9 @@ JOB = re.compile(r"^( +)([\w-]+):\s*(?:#.*)?$")
 CALLS_THIS = re.compile(r"uses:.*\bchecks-passed\b")
 PASSING = ("success", "skipped")
 
+# What to add to a result that doesn't explain itself
+MEANING = {"abandoned": " (GitHub found no runner for it, so nothing ran: use Re-run failed jobs)"}
+
 
 def workflow_jobs(text):
     """{job id: the lines of its block} for a workflow file, without needing a YAML parser."""
@@ -47,7 +50,7 @@ def workflow_path(workflow_file, workflow_ref):
 
 def problems(needs, jobs):
     """What keeps the workflow from having passed, one line each."""
-    found = [f"{job}: {need['result']}" for job, need in needs.items() if need["result"] not in PASSING]
+    found = [f"{job}: {need['result']}{MEANING.get(need['result'], '')}" for job, need in needs.items() if need["result"] not in PASSING]
     own = {job for job, block in jobs.items() if CALLS_THIS.search(block)}
     found += [f"{job}: not in this job's needs, so it could fail unnoticed; add it"
               for job in jobs if job not in own and job not in needs]

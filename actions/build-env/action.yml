@@ -1,8 +1,8 @@
 name: Build environment
 description: >-
   Sets up the environment for a C/C++ build: parallel jobs on every core,
-  optionally ccache, and the ci-phase, ci-clang-tidy, ci-cpp-coverage and ci-msix
-  commands on PATH. See build_env.py, and install_ccache.py for Windows.
+  optionally ccache, and the ci-phase, ci-clang-tidy, ci-cppcheck, ci-headers,
+  ci-sanitize, ci-cpp-coverage, ci-mutation, ci-msix and ci-apk commands on PATH. See build_env.py, and install_ccache.py for Windows.
 
 inputs:
   parallel:
@@ -27,21 +27,18 @@ inputs:
 runs:
   using: composite
   steps:
-    # A container job usually runs as root, without sudo.
     - name: Install ccache
-      if: inputs.ccache == 'true' && runner.os == 'Linux'
-      shell: bash
-      run: |
-        sudo=""; if [ "$(id -u)" != 0 ]; then sudo="sudo"; fi
-        $sudo apt-get install -y --no-install-recommends ccache
+      if: inputs.ccache == 'true' && runner.os != 'Windows'
+      uses: $/actions/install-packages
+      with:
+        apt: ccache
+        brew: ccache
 
-    - name: Install ccache (Homebrew)
+    - name: Find ccache's wrappers (Homebrew)
       id: brew-ccache
       if: inputs.ccache == 'true' && runner.os == 'macOS'
       shell: bash
-      run: |
-        brew install ccache
-        echo "wrappers=$(brew --prefix)/opt/ccache/libexec" >> "$GITHUB_OUTPUT"
+      run: echo "wrappers=$(brew --prefix)/opt/ccache/libexec" >> "$GITHUB_OUTPUT"
 
     # Windows runners have no ccache, and no package manager that pins one, so
     # this is ccache's own build, checked against the sha256 pinned there.

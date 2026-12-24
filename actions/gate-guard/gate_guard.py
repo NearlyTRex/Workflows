@@ -6,8 +6,8 @@ Compares the working tree with REF and reports:
     - pytest-testrex settings: a raised baseline or limit, a rule, source or suite dropped, a
       check turned off, a longer list of exceptions, a dependency the layers used to forbid
     - ruff rules dropped or ignored, and coverage exclusions added, in pyproject.toml or ruff.toml
-    - a coverage floor lowered or removed, in any script, workflow or config
-    - a workflow that stops calling another or an action, switches a check off, or lets a step fail
+    - a coverage floor lowered or removed, or more findings allowed, in any script, workflow or config
+    - a workflow that stops calling another, an action or a ci- check, switches a check off, or lets a step fail
     - a linter's config changed, or files added to a linter's ignore list
     - new comments that silence a linter, a type checker, a scanner or coverage, and skipped tests
     - fewer tests, unless the code they cover was deleted too
@@ -85,24 +85,35 @@ def line_of(text, wanted):
 # pytest-testrex settings, with the defaults of those whose value matters when unset
 
 HIGHER_IS_LOOSER = {"max_lines": 900, "max_function_lines": 40, "max_nesting": 3, "max_module_lines": 900,
-                    "max_dependencies": 20, "hub_dependents": 20, "max_hub_dependencies": 5}
+                    "max_dependencies": 20, "hub_dependents": 20, "max_hub_dependencies": 5,
+                    "max_complexity": 12, "max_parameters": 6, "max_methods": 30, "min_duplicate_tokens": 70}
 CHECKS_ON = {"ruff": True, "pylint_source": True, "require_tests": True, "check_coverage_config": True,
-             "block_network": True, "ruff_format": False}
+             "block_network": True, "ruff_format": False, "shuffle": False}
 FEWER_IS_LOOSER = ("suites", "integration_suites", "library_rules", "signature_packages", "sealed_programs",
                    "standards", "library_targets", "require_tests_for", "js_sources", "lua_sources", "cpp_sources",
-                   "architecture_sources", "js_test_patterns", "lua_test_patterns", "cpp_test_patterns")
-PATH_LISTS = ("library_targets", "require_tests_for", "js_sources", "lua_sources", "cpp_sources", "architecture_sources")
+                   "architecture_sources", "design_sources", "type_sources", "dependency_sources",
+                   "js_test_patterns", "lua_test_patterns", "cpp_test_patterns")
+PATH_LISTS = ("library_targets", "require_tests_for", "js_sources", "lua_sources", "cpp_sources", "architecture_sources",
+              "design_sources", "type_sources", "dependency_sources")
 MORE_IS_LOOSER = ("tests_not_required", "wrapper_modules", "command_paths", "data_dirs", "meta_dirs",
-                  "coverage_omit_allowed", "coverage_exclude_allowed")
+                  "coverage_omit_allowed", "coverage_exclude_allowed", "dead_code_allowed", "approved_dependencies")
 
 # The setting each list of exceptions is an exception to; adding both at once loosens nothing
-EXCUSES_FROM = {"wrapper_modules": "wrappers", "command_paths": "standards"}
+EXCUSES_FROM = {"wrapper_modules": "wrappers", "command_paths": "standards", "dead_code_allowed": "design_sources",
+                "approved_dependencies": "approved_dependencies"}
+
+# How strictly types are checked, the loosest first
+TYPE_MODES = ("basic", "standard", "strict")
 
 # The setting that turns on each rule that isn't one of the standards
 ENABLED_BY = {"documented": "doc_style", "doc-sections": "doc_style", "doc-paraphrase": "doc_style",
               "doc-length": "doc_max_lines", "wrappers": "wrappers", "pylint-source": "library_targets",
               "file-cycles": "architecture_sources", "component-cycles": "architecture_sources",
-              "god-modules": "architecture_sources", "layers": "layers"}
+              "god-modules": "architecture_sources", "layers": "layers",
+              "complexity": "design_sources", "function-size": "design_sources", "parameters": "design_sources",
+              "class-size": "design_sources", "duplication": "design_sources", "dead-code": "design_sources",
+              "unfinished": "design_sources", "types": "type_sources", "dependencies": "dependency_sources",
+              "approved-dependencies": "approved_dependencies"}
 
 
 def exists(path):
@@ -134,6 +145,9 @@ def limit_problems(old, new):
         found.append(f"doc_max_lines raised from {before} to {after}")
     found += [f"{name} turned off" for name, default in CHECKS_ON.items()
               if old.get(name, default) and not new.get(name, default)]
+    before, after = (table.get("type_mode", "standard") for table in (old, new))
+    if before in TYPE_MODES and after in TYPE_MODES[:TYPE_MODES.index(before)]:
+        found.append(f"type_mode loosened from {before} to {after}")
     return found + (["doc_style turned off"] if old.get("doc_style") and not new.get("doc_style") else [])
 
 
@@ -147,6 +161,8 @@ def list_problems(old, new):
     found += [f"{name} now also excuses {item}" for name in MORE_IS_LOOSER
               if name not in EXCUSES_FROM or old.get(EXCUSES_FROM[name])
               for item in new.get(name, []) if item not in old.get(name, [])]
+    if old.get("approved_dependencies") and not new.get("approved_dependencies"):
+        found.append("approved_dependencies emptied, which approves any package")
     return found + [f"wrappers no longer covers {call}" for call in old.get("wrappers", {})
                     if call not in new.get("wrappers", {})]
 
@@ -191,6 +207,12 @@ def ruff_problems(old, new):
                     for item in as_items(after.get(name)) if item not in as_items(before.get(name))]
 
 
+def deptry_problems(old, new):
+    """Each package, rule or path deptry newly passes over."""
+    return [f"deptry {name} now also holds {item}" for name in ("ignore", "per_rule_ignores", "exclude", "extend_exclude")
+            for item in as_items(new.get(name)) if item not in as_items(old.get(name))]
+
+
 def coverage_problems(old, new):
     """Each coverage exclusion added."""
     return [f"coverage {name} now also holds {item}" for section, name in [
@@ -218,6 +240,9 @@ def settings_findings(changes):
             problems = (testrex_problems(old.get("testrex", {}), new.get("testrex", {}))
                         + ruff_problems(old.get("ruff", {}), new.get("ruff", {}))
                         + coverage_problems(old.get("coverage", {}), new.get("coverage", {})))
+            # Turning the check on may come with what it is to pass over
+            if "deptry" in old or old.get("testrex", {}).get("dependency_sources"):
+                problems += deptry_problems(old.get("deptry", {}), new.get("deptry", {}))
         elif name in ("ruff.toml", ".ruff.toml"):
             problems = ruff_problems(old, new)
         found += [Finding(change.path, 0, problem) for problem in problems]
@@ -228,12 +253,17 @@ def settings_findings(changes):
 
 FLOOR = re.compile(r"(?P<name>[\w-]*(?:fail[-_]under|floor|min[-_]?coverage))[\"']?[ \t]*[:= \t][ \t]*[\"']?"
                    r"(?P<value>\d+(?:\.\d+)?)", re.IGNORECASE)
+# How many findings each check that takes a count lets pass
+ALLOWANCE = re.compile(r"(?:--allowed[ =]|\bmutation-allowed:\s*)[\"']?(\d+)")
+ALLOWANCE_USER = re.compile(r"\bci-(?:cppcheck|headers|mutation)\b|\bmutation-source:")
 FLOOR_FILES = ("*.sh", "*.yml", "*.yaml", "*.toml", "*.cfg", "*.ini", "*.json", "*.cmake", "CMakeLists.txt",
                ".coveragerc", "Makefile")
-USES = re.compile(r"^\s*(?:- )?uses:\s*([^\s@#]+)", re.MULTILINE)
+# What a workflow runs: other workflows, actions, and build-env's checks
+USES = re.compile(r"(?:^\s*(?:- )?uses:\s*|\b(?=ci-(?:clang-tidy|cppcheck|headers|sanitize|cpp-coverage|mutation)\b))([^\s@#]+)",
+                  re.MULTILINE)
 SWITCHED_OFF = re.compile(
     r"^\s*(?:- )?(?:continue-on-error:\s*true|(?:shellcheck|markdown|json|toml|yaml|actionlint|powershell|clang-format"
-    r"|pinned-runners|zizmor|gitleaks|tracked-files|ruff|coverage|config-scan|page-heap):\s*false)\b|\|\|\s*(?:true|:)\s*$")
+    r"|pinned-runners|inline-scripts|zizmor|gitleaks|tracked-files|ruff|coverage|config-scan|page-heap):\s*false)\b|\|\|\s*(?:true|:)\s*$")
 
 
 def is_named(path, patterns):
@@ -261,11 +291,19 @@ def floor_problems(old, new):
     return found
 
 
+def allowance_problems(old, new):
+    """Whether more findings are allowed than before, in a file that already ran a check with a count."""
+    if not ALLOWANCE_USER.search(old or ""):
+        return []
+    before, after = (max(map(int, ALLOWANCE.findall(text or "")), default=0) for text in (old, new))
+    return [f"allowed findings raised from {before} to {after}"] if after > before else []
+
+
 def floor_findings(changes):
-    """Each coverage floor lowered, or gone from a file that is still there."""
+    """Each coverage floor lowered, or gone from a file that is still there, and each allowance raised."""
     return [Finding(change.path, 0, problem) for change in changes
             if change.new is not None and is_named(change.path, FLOOR_FILES)
-            for problem in floor_problems(change.old, change.new)]
+            for problem in floor_problems(change.old, change.new) + allowance_problems(change.old, change.new)]
 
 
 def is_workflow(path):
@@ -328,7 +366,7 @@ SUPPRESSION = re.compile(
     r"|#\s*pragma:\s*no\s*(?:cover|branch).*|#\s*fmt:\s*(?:off|skip).*|#\s*shellcheck\s+disable.*|#\s*zizmor:\s*ignore.*"
     r"|#\s*yamllint\s+disable.*|\bNOLINT(?:NEXTLINE|BEGIN)?\b.*|\bcppcheck-suppress.*|\bclang-format off\b"
     r"|\b[LG]COVR?_EXCL_(?:LINE|START|BR_LINE|BR_START).*|\beslint-disable.*|@ts-(?:ignore|expect-error|nocheck)\b"
-    r"|\b(?:istanbul|c8|v8|node:coverage)\s+(?:ignore|disable).*|--\s*luacheck:\s*(?:ignore|no\b).*|\bgitleaks:allow\b"
+    r"|\bjscpd:ignore-start\b|(?:#|//)\s*no-mutate\b.*|#\s*inline-script:.*|\b(?:istanbul|c8|v8|node:coverage)\s+(?:ignore|disable).*|--\s*luacheck:\s*(?:ignore|no\b).*|\bgitleaks:allow\b"
     r"|@pytest\.mark\.(?:skip|xfail)\b|\bGTEST_SKIP\(\)|\bTEST\w*\(\s*(?:\w+\s*,\s*)?DISABLED_\w+"
     r"|\b(?:it|test|describe)\.(?:skip|todo)\b")
 

@@ -51,15 +51,14 @@ jobs:
           persist-credentials: false
 
       - name: Build and start
+        if: ${{ !inputs.wait }}
+        run: docker compose up --detach --build
+
+      - name: Build, start and wait
+        if: inputs.wait
         env:
           TIMEOUT: ${{ inputs.timeout }}
-          WAIT: ${{ inputs.wait }}
-        run: |
-          if [ "$WAIT" = "true" ]; then
-            docker compose up --detach --build --wait --wait-timeout "$TIMEOUT"
-          else
-            docker compose up --detach --build
-          fi
+        run: docker compose up --detach --build --wait --wait-timeout "$TIMEOUT"
 
       - name: Wait for the health URL
         if: inputs.health-url != ''

@@ -1,0 +1,58 @@
+name: Mutation
+description: >-
+  Breaks the lines a pull request changed, one at a time in a copy of the
+  repository, and fails when the tests don't notice. Needs the project
+  installed, and a checkout with fetch-depth 2. See ci_mutation.py in build-env.
+
+inputs:
+  source:
+    description: Space-separated files or directories to break lines of, relative to working-directory
+    required: false
+    default: "."
+  exclude:
+    description: Regex of paths to leave alone, matched from the repo root
+    required: false
+    default: ""
+  test-command:
+    description: Shell command run once for each broken line
+    required: false
+    default: python -m pytest -x -q
+  allowed:
+    description: How many broken lines the tests may miss
+    required: false
+    default: "0"
+  limit:
+    description: Most lines to break
+    required: false
+    default: "40"
+  minutes:
+    description: When to stop breaking new lines
+    required: false
+    default: "10"
+  base:
+    description: What the change is compared with; by default the base of the pull request's merge commit
+    required: false
+    default: HEAD^1
+  working-directory:
+    required: false
+    default: "."
+
+runs:
+  using: composite
+  steps:
+    - name: Break the changed lines
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        SCRIPT: ${{ github.action_path }}/../build-env/ci_mutation.py
+        SOURCE: ${{ inputs.source }}
+        EXCLUDE: ${{ inputs.exclude }}
+        TEST_COMMAND: ${{ inputs.test-command }}
+        ALLOWED: ${{ inputs.allowed }}
+        LIMIT: ${{ inputs.limit }}
+        MINUTES: ${{ inputs.minutes }}
+        BASE: ${{ inputs.base }}
+      run: |
+        read -ra paths <<< "$SOURCE"
+        python "$SCRIPT" --base "$BASE" "${paths[@]/#/--source=}" --exclude "$EXCLUDE" --allowed "$ALLOWED" \
+          --limit "$LIMIT" --minutes "$MINUTES" -- bash -euo pipefail -c "$TEST_COMMAND"

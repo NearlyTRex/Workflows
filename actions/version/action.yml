@@ -27,9 +27,5 @@ runs:
         FILE: ${{ inputs.file }}
         BUMP: ${{ inputs.bump }}
       run: |
-        if [ -n "$BUMP" ]; then
-          version="$(python3 "$SCRIPT" bump "$FILE" "$BUMP")"
-        else
-          version="$(python3 "$SCRIPT" read "$FILE")"
-        fi
+        version="$(python3 "$SCRIPT" bump "$FILE" "$BUMP")"
         echo "version=$version" >> "$GITHUB_OUTPUT"

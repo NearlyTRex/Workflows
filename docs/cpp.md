@@ -2,7 +2,7 @@
 
 | Workflow | Inputs (defaults) | Caller grants |
 |---|---|---|
-| `cpp-build.yml` | `build-command`, `runs-on` (ubuntu-latest), `container`, `submodules` (false), `fetch-depth` (1), `local-tag`, `apt-packages`, `brew-packages`, `msvc` (false), `msvc-arch` (x64), `msvc-uwp` (false), `llvm-version`, `llvm-on-path` (false), `cmake-version`, `macos-deployment-target`, `openorbis-version`, `devkitpro`, `linux-image`, `cache-paths`, `cache-key-files`, `cache-key`, `rolling-cache-paths`, `ccache` (false), `ccache-wrappers` (false), `ccache-max-size` (500M), `ccache-sloppiness` (PCH-friendly), `parallel` (true), `timeout-minutes` (90), `test-command`, `artifact`, `artifact-path`, `os-floors`, `os-floor-paths` (artifact-path) | `contents: read` |
+| `cpp-build.yml` | `build-command`, `runs-on` (ubuntu-latest), `container`, `submodules` (false), `fetch-depth` (1), `local-tag`, `apt-packages`, `brew-packages`, `msvc` (false), `msvc-arch` (x64), `msvc-uwp` (false), `llvm-version`, `llvm-on-path` (false), `cmake-version`, `macos-deployment-target`, `android-abi`, `android-api` (24), `android-ndk-version`, `ios-sdk`, `ios-deployment-target` (15.0), `xcode-version`, `openorbis-version`, `devkitpro`, `linux-image`, `classic-mac` (false), `cache-paths`, `cache-key-files`, `cache-key`, `rolling-cache-paths`, `ccache` (false), `ccache-wrappers` (false), `ccache-max-size` (500M), `ccache-sloppiness` (PCH-friendly), `parallel` (true), `timeout-minutes` (90), `test-command`, `artifact`, `artifact-path`, `os-floors`, `os-floor-paths` (artifact-path) | `contents: read` |
 | `windows-test.yml` | `artifact`, `runs-on` (windows-latest), `page-heap` (true), `timeout` (300), `timeout-minutes` (30) | `contents: read` |
 | `inno-setup.yml` | `runs-on` (windows-latest), `script`, `version`, `version-define` (AppVersion), `output-dir` (dist), `smoke-test`, `artifact`, `inno-setup-version` (6.7.1) | `contents: read` |
 
@@ -21,8 +21,9 @@ or else the artifact name, so a CI build and a release build of the same thing c
 `container` runs the whole job inside an image on a Linux runner, which is how a toolchain that
 ships as an image builds here. Console homebrew has inputs of its own: `openorbis-version` for the
 [PS4](homebrew/ps4.md), `devkitpro` for the [Switch](homebrew/switch.md), and `msvc-uwp` with
-`ci-msix` for the [Xbox](homebrew/xbox.md). For several platforms or configurations, the caller
-passes a matrix:
+`ci-msix` for the [Xbox](homebrew/xbox.md). So do phones, `android-abi` and `ios-sdk` on the
+[Android and iOS](mobile.md) page, and `classic-mac` for [classic Mac OS](homebrew/classic-mac.md).
+For several platforms or configurations, the caller passes a matrix:
 
 ```yaml
 build:
@@ -85,8 +86,8 @@ every run, and the newest restored. `cache-paths` is restored only while
 dependencies; `rolling-cache-paths` suits caches that follow the code.
 
 The build and test commands also have these commands on `PATH` (Linux and macOS; `ci-phase` on
-Windows too, and `ci-msix`, described on the [Xbox](homebrew/xbox.md#ci-msix) page, on Windows
-only):
+Windows too, `ci-msix`, described on the [Xbox](homebrew/xbox.md#ci-msix) page, on Windows only,
+and `ci-apk`, on the [Android](mobile.md#ci-apk) page, on Linux only):
 
 - **`ci-phase NAME COMMAND...`** runs one phase of the step as a collapsible log group, and adds
   NAME and its time to a table on the run's summary page, so a slow build shows where the time
@@ -99,6 +100,32 @@ only):
   source (comments kept, so a `NOLINT` edit counts), command line, config and the clang-tidy
   version are what an earlier clean run saw, so only what a change touches is checked again.
   Failures are never cached.
+- **`ci-cppcheck -p BUILD_DIR`** runs Cppcheck over the same files, chosen the same way, and finds
+  what clang-tidy doesn't look for, such as a class that redeclares its parent's member. Install it
+  with `apt-packages: cppcheck`.
+  - **Checks:** errors, and `--enable` (`warning,performance,portability`; `style` adds advice).
+  - **Baseline:** `--allowed COUNT` is how many findings there are to be. More fail, and so do
+    fewer until the count is lowered, so a fix is never lost.
+  - **Syntax errors:** Cppcheck stops reading a file at a macro it can't see through, so that is a
+    finding too. Arguments after `--` go to Cppcheck: `-- --library=googletest` for GoogleTest
+    files, `-- -DMACRO=` for one of your own.
+  - **Cache:** `--cache-dir` in `rolling-cache-paths` keeps its analysis between runs.
+- **`ci-headers -p BUILD_DIR`** compiles each tracked header by itself, twice over, with the flags
+  of the source nearest it, and fails on one that uses a name it doesn't include or has no guard.
+  Such a header works until someone reorders the includes above it. `--files`, `--exclude` and
+  `--allowed` work as they do for `ci-cppcheck`. Leave out a header meant for another platform.
+- **`ci-sanitize --setup COMMAND --build COMMAND -- TEST COMMAND`** builds and tests with the
+  compiler's sanitizers, once each for memory errors and leaks (`address`), undefined behaviour
+  (`undefined`) and data races (`thread`), or the ones each `--with` names. With CMake the three
+  are `"cmake -B {build}"`, `"cmake --build {build}"` and `ctest --test-dir {build}`.
+  - **Folders:** `{build}` is each run's own, `build-sanitize-NAME`.
+  - **Reports:** any report fails it, even one from a program whose test passes or expects a
+    failure.
+  - **Flags:** they go in `CFLAGS`, `CXXFLAGS` and `LDFLAGS`, which CMake reads when it configures.
+    It fails when nothing built has them, rather than testing an ordinary build.
+  - **Compilers:** GCC or Clang, on Linux or macOS. Leaks are found on Linux only.
+- **`ci-mutation -- TEST COMMAND`** breaks the lines a change touched, one at a time, and fails when
+  the tests still pass. See [mutation testing](gates.md#mutation-testing).
 - **`ci-cpp-coverage --object BINARY... -- COMMAND...`** is the C and C++ counterpart of
   `python-ci`'s coverage gate, for a build made with clang's
   `-fprofile-instr-generate -fcoverage-mapping`. It runs COMMAND, usually `ctest`, with every
@@ -147,12 +174,13 @@ built after it stops starting on the older systems, and nothing fails until a pl
 Name a versioned runner, and hold what ships to a floor:
 
 - **`os-floors`** checks every binary in `os-floor-paths` (default `artifact-path`) after the
-  tests and before the upload, and fails the job when one needs more than a floor allows.
-  `.zip` and `.tar` archives (gzip, bzip2 or xz) are opened and checked inside, so the archive a
-  release attaches is what is checked. Floors are `KIND:VERSION`: `glibc:2.35` and any other
-  ELF symbol version prefix such as `glibcxx:3.4.30`, `macos:11.0` for each Mach-O slice's
-  minimum, and `windows:10.0` for a PE's OS and subsystem versions. A floor no binary was
-  checked against fails too, so a path that holds none is caught.
+  tests and before the upload, and fails the job when one needs more than a floor allows. `.zip`,
+  `.apk`, `.aab`, `.ipa` and `.tar` archives (gzip, bzip2 or xz) are opened and checked inside, so
+  the archive a release attaches is what is checked. Floors are `KIND:VERSION`: `glibc:2.35` and
+  any other ELF symbol version prefix such as `glibcxx:3.4.30`, `macos:11.0` and `ios:15.0` for
+  each Mach-O slice's minimum, `android:24` for the API level the NDK built for, and
+  `windows:10.0` for a PE's OS and subsystem versions. A floor no binary was checked against fails
+  too, so a path that holds none is caught.
 - **`linux-image: ubuntu-22.04`** runs the job in Ubuntu 22.04 (glibc 2.35), from an image
   pinned here that has git, with python3 installed for the workflow's own steps. Everything
   else comes from `apt-packages`, so name a C++ standard library new enough for the compiler,

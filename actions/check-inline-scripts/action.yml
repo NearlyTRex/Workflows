@@ -1,0 +1,12 @@
+name: Inline scripts
+description: >-
+  Fails when a workflow or composite action holds a script with branches or loops in a run step,
+  where nothing can test it. See check_inline_scripts.py.
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        SCRIPT: ${{ github.action_path }}/check_inline_scripts.py
+      run: python3 "$SCRIPT"

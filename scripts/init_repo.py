@@ -79,6 +79,7 @@ DEFAULT_LIBRARY = "NearlyTRex/Workflows"
 def load_module(path):
     """The module at a path from the library's root; its scripts are in no importable package."""
     spec = importlib.util.spec_from_file_location(Path(path).stem, LIBRARY_ROOT / path)
+    assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -680,7 +681,7 @@ def report_community_files(written, kept, dry_run=False):
 
 def argument_parser():
     """The command line's parser, described by the first paragraph of this module's docstring."""
-    parser = argparse.ArgumentParser(description=__doc__.split("\n\n", maxsplit=1)[0])
+    parser = argparse.ArgumentParser(description=str(__doc__).split("\n\n", maxsplit=1)[0])
     parser.add_argument("target")
     parser.add_argument("--stack", choices=["python", "cpp", "shell", "data"])
     parser.add_argument("--version-file", help="File holding the version (default: detected)")

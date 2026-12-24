@@ -17,17 +17,18 @@ WRAPPERS=true   with CCACHE, also put ccache's compiler-named wrappers first on 
                 Linux, Homebrew's libexec on macOS; ccache has none on Windows). Not for CMake: it
                 finds the wrapper as its compiler, and ccache then knows the compiler by its own
                 binary instead.
-TOOLS=DIR       put ci-phase, ci-clang-tidy, ci-cpp-coverage and ci-msix on PATH: bash launchers
-                in $RUNNER_TEMP/ci-tools that run DIR/ci_phase.py, DIR/ci_clang_tidy.py,
-                DIR/ci_cpp_coverage.py and DIR/ci_msix.py with this Python, and on Windows
-                .cmd launchers beside them, which programs other than bash can start.
+TOOLS=DIR       put ci-phase, ci-clang-tidy, ci-cppcheck, ci-headers, ci-sanitize, ci-cpp-coverage,
+                ci-mutation, ci-msix and ci-apk on PATH: bash launchers in $RUNNER_TEMP/ci-tools
+                that run DIR/ci_phase.py and the others with this Python, and on Windows .cmd launchers beside them, which programs other
+                than bash can start.
 """
 
 import os
 import sys
 from pathlib import Path
 
-TOOLS = ("ci_phase", "ci_clang_tidy", "ci_cpp_coverage", "ci_msix")
+TOOLS = ("ci_phase", "ci_clang_tidy", "ci_cppcheck", "ci_headers", "ci_sanitize", "ci_cpp_coverage", "ci_mutation",
+         "ci_msix", "ci_apk")
 
 # The runners ccache is set up on, and where each one's ccache keeps its
 # compiler-named wrappers. On macOS the action passes CCACHE_WRAPPERS from
@@ -55,7 +56,7 @@ def install_tools(env):
             launcher.with_suffix(".cmd").write_text(f'@"{sys.executable}" "{Path(tools, tool)}.py" %*\r\n',
                                                     encoding="utf-8", newline="")
     append(env, "GITHUB_PATH", [str(bin_dir)])
-    print(f"ci-phase, ci-clang-tidy, ci-cpp-coverage and ci-msix in {bin_dir}")
+    print(f"{', '.join(tool.replace('_', '-') for tool in TOOLS)} in {bin_dir}")
 
 
 def set_parallel(env):

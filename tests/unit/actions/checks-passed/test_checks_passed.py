@@ -84,3 +84,8 @@ def test_a_workflow_file_given_wins_over_the_runs(tmp_path, monkeypatch, capsys)
                       WORKFLOW_FILE="ci.yml", WORKFLOW_REF="Some/Repo/.github/workflows/release.yml@refs/heads/main")
     assert status == 1
     assert "::error file=.github/workflows/ci.yml::tests: failure" in capsys.readouterr().out
+
+
+def test_a_job_no_runner_took_says_to_run_it_again():
+    assert checks_passed.problems({"mac": {"result": "abandoned"}}, {}) == [
+        "mac: abandoned (GitHub found no runner for it, so nothing ran: use Re-run failed jobs)"]

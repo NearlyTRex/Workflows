@@ -38,6 +38,14 @@ on:
           installed first; apt-packages adds the rest. Not with container or devkitpro
         type: string
         default: ""
+      classic-mac:
+        description: >-
+          Build for classic Mac OS in Retro68's own image, pinned here, on a Linux runner: GCC for
+          68k and PowerPC, with the CMake toolchain files RETRO68_68K_TOOLCHAIN_FILE,
+          RETRO68_PPC_TOOLCHAIN_FILE and RETRO68_CARBON_TOOLCHAIN_FILE. Not with container,
+          devkitpro or linux-image
+        type: boolean
+        default: false
       submodules:
         description: false, true or recursive
         type: string
@@ -102,6 +110,39 @@ on:
           The oldest macOS the binaries run on, e.g. 11.0, as MACOSX_DEPLOYMENT_TARGET, which
           clang, CMake and configure scripts all read. Unset, they target the runner's own
           macOS. macOS runners only
+        type: string
+        default: ""
+      android-abi:
+        description: >-
+          Cross-compile for Android with the runner's NDK: arm64-v8a, armeabi-v7a, x86_64, x86 or
+          riscv64, with a CMake toolchain file as ANDROID_TOOLCHAIN_FILE; ci-apk packages a native
+          app. Linux runners only
+        type: string
+        default: ""
+      android-api:
+        description: With android-abi, the oldest Android API level the binaries run on
+        type: string
+        default: "24"
+      android-ndk-version:
+        description: >-
+          With android-abi, the NDK: a major the runner has, e.g. 27, or a whole version, e.g.
+          27.3.13750724, installed when missing. Empty is the runner's default
+        type: string
+        default: ""
+      ios-sdk:
+        description: >-
+          Cross-compile for iOS with the runner's Xcode, unsigned: iphoneos or iphonesimulator,
+          with a CMake toolchain file as IOS_TOOLCHAIN_FILE. macOS runners only
+        type: string
+        default: ""
+      ios-deployment-target:
+        description: With ios-sdk, the oldest iOS the binaries run on
+        type: string
+        default: "15.0"
+      xcode-version:
+        description: >-
+          The Xcode to use of those on a macOS runner, e.g. 26.3, as DEVELOPER_DIR; empty is the
+          image's default. The iOS SDK is the one in it
         type: string
         default: ""
       openorbis-version:
@@ -180,7 +221,8 @@ on:
       os-floors:
         description: >-
           The oldest system the binaries may need, as space-separated KIND:VERSION floors:
-          glibc:2.35, glibcxx:3.4.30 (any ELF symbol version prefix), macos:11.0, windows:10.0.
+          glibc:2.35, glibcxx:3.4.30 (any ELF symbol version prefix), macos:11.0, ios:15.0,
+          android:24, windows:10.0.
           After the build and tests, every binary in os-floor-paths is checked, archives
           included, and the job fails if one needs more. See actions/os-floor
         type: string
@@ -209,46 +251,33 @@ jobs:
     runs-on: ${{ inputs.runs-on }}
     # An empty string is not a valid container, so no image means null. The
     # caller's image is pinned by digest by the caller, as with any other input;
-    # devkitpro's and linux-image's are pinned here, and self-tool-versions says
-    # when one is out.
-    container: ${{ inputs.container || fromJSON('{"switch":"devkitpro/devkita64:20260219@sha256:1fc388c3a0d34bd2045a6dadcb1020e069d5f876a187fd705de14b4440c00282"}')[inputs.devkitpro] || fromJSON('{"ubuntu-22.04":"buildpack-deps:jammy-scm@sha256:df585dbc053532fe21188e1716ea52d00ee33d7cca89761b542d74352a74aed1"}')[inputs.linux-image] || null }} # zizmor: ignore[unpinned-images]
+    # devkitpro's, linux-image's and classic-mac's are pinned here, and
+    # self-tool-versions says when one is out.
+    container: ${{ inputs.container || fromJSON('{"switch":"devkitpro/devkita64:20260219@sha256:1fc388c3a0d34bd2045a6dadcb1020e069d5f876a187fd705de14b4440c00282"}')[inputs.devkitpro] || fromJSON('{"ubuntu-22.04":"buildpack-deps:jammy-scm@sha256:df585dbc053532fe21188e1716ea52d00ee33d7cca89761b542d74352a74aed1"}')[inputs.linux-image] || (inputs.classic-mac && 'ghcr.io/autc04/retro68:latest@sha256:a7e05b23e227259da6f7eed99d54b39b4595fffe26a29ba91916350ca6d2dba3') || null }} # zizmor: ignore[unpinned-images]
     timeout-minutes: ${{ inputs.timeout-minutes }}
     permissions:
       contents: read
     steps:
-      # A devkitpro name with no image, or one beside container, would otherwise
-      # build on the runner, or in the wrong image, without saying so.
-      - name: Check devkitpro
-        if: inputs.devkitpro != ''
-        shell: bash
-        env:
-          PLATFORM: ${{ inputs.devkitpro }}
-          CONTAINER: ${{ inputs.container }}
-        run: |
-          if [ "$PLATFORM" != switch ]; then
-            echo "::error::devkitpro must be switch, not '$PLATFORM'"; exit 1
-          fi
-          if [ -n "$CONTAINER" ]; then
-            echo "::error::devkitpro runs in devkitPro's image, so it can't be given with container"; exit 1
-          fi
-          echo "devkitPro $PLATFORM in $DEVKITPRO"
+      # First, since a linux-image has no python3, which the later steps' scripts
+      # run on. Each list is for its own system, so a matrix can pass both.
+      - name: Install packages
+        if: inputs.apt-packages != '' || inputs.brew-packages != '' || inputs.linux-image != ''
+        uses: $/actions/install-packages
+        with:
+          apt: ${{ inputs.apt-packages }} ${{ inputs.linux-image != '' && 'python3' || '' }}
+          brew: ${{ inputs.brew-packages }}
 
-      # As devkitpro: an unknown name would otherwise build on the runner.
-      - name: Check linux-image
-        if: inputs.linux-image != ''
-        shell: bash
-        env:
-          IMAGE: ${{ inputs.linux-image }}
-          CONTAINER: ${{ inputs.container }}
-          DEVKITPRO: ${{ inputs.devkitpro }}
-        run: |
-          if [ "$IMAGE" != ubuntu-22.04 ]; then
-            echo "::error::linux-image must be ubuntu-22.04, not '$IMAGE'"; exit 1
-          fi
-          if [ -n "$CONTAINER$DEVKITPRO" ]; then
-            echo "::error::linux-image picks the job's image, so it can't be given with container or devkitpro"; exit 1
-          fi
-          getconf GNU_LIBC_VERSION
+      # A misspelled target, or one this runner can't build for, would otherwise
+      # build for the runner itself without saying so.
+      - name: Check the target
+        uses: $/actions/build-target
+        with:
+          container: ${{ inputs.container }}
+          devkitpro: ${{ inputs.devkitpro }}
+          linux-image: ${{ inputs.linux-image }}
+          classic-mac: ${{ inputs.classic-mac }}
+          android-abi: ${{ inputs.android-abi }}
+          ios-sdk: ${{ inputs.ios-sdk }}
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -274,61 +303,12 @@ jobs:
         # -f: a re-run after a failed publish may already have the tag.
         run: git tag -f "$TAG" && git describe --tags --always
 
-      # Skipped off Linux, so a matrix can pass one package list to every runner.
-      # A container job usually runs as root, without sudo. A linux-image has no
-      # python3, which the later steps' scripts run on.
-      - name: Install packages
-        if: (inputs.apt-packages != '' || inputs.linux-image != '') && runner.os == 'Linux'
-        shell: bash
-        env:
-          PACKAGES: ${{ inputs.apt-packages }}
-          IMAGE: ${{ inputs.linux-image }}
-        run: |
-          read -ra packages <<< "$PACKAGES"
-          if [ -n "$IMAGE" ]; then packages+=(python3); fi
-          sudo=""; if [ "$(id -u)" != 0 ]; then sudo="sudo"; fi
-          $sudo apt-get update
-          $sudo apt-get install -y --no-install-recommends "${packages[@]}"
-
-      - name: Install packages (Homebrew)
-        if: inputs.brew-packages != '' && runner.os == 'macOS'
-        shell: bash
-        env:
-          PACKAGES: ${{ inputs.brew-packages }}
-        run: |
-          read -ra packages <<< "$PACKAGES"
-          brew install "${packages[@]}"
-
-      # The same environment a Developer Command Prompt gets, exported to every
-      # later step, found with vswhere rather than a hard-coded edition path. In
-      # uwp mode, the store libraries must be there for this toolset, or every
-      # link would quietly pick the desktop CRT; and the store CRT's startup
-      # calls RoInitialize, so LINK, which link.exe reads before its command
-      # line, adds WindowsApp.lib to every link, a build system's compiler
-      # checks included, ahead of the desktop libraries they name.
       - name: Set up MSVC
         if: inputs.msvc || inputs.msvc-uwp
-        shell: pwsh
-        env:
-          ARCH: ${{ inputs.msvc-arch }}
-          UWP: ${{ inputs.msvc-uwp }}
-        run: |
-          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
-          $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-          if (-not $vs) { throw "No Visual Studio with the C++ tools found" }
-          $vcvars = Join-Path $vs "VC\Auxiliary\Build\vcvarsall.bat"
-          $mode = if ($env:UWP -eq 'true') { 'uwp' } else { '' }
-          $vars = @{}
-          cmd /c "`"$vcvars`" $env:ARCH $mode > nul && set" | ForEach-Object {
-            if ($_ -match '^([^=]+)=(.*)$') { $vars[$Matches[1]] = $Matches[2] }
-          }
-          if ($mode) {
-            $store = $vars['LIB'] -split ';' | Where-Object { $_ -match '\\store(\\|$)' }
-            if (-not $store) { throw "vcvarsall's uwp mode found no store libraries for $env:ARCH in $vs" }
-            $vars['LINK'] = "WindowsApp.lib $($vars['LINK'])".Trim()
-          }
-          $vars.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" | Out-File $env:GITHUB_ENV -Append -Encoding utf8 }
-          Write-Host "MSVC environment from $vs ($env:ARCH $mode)"
+        uses: $/actions/msvc
+        with:
+          arch: ${{ inputs.msvc-arch }}
+          uwp: ${{ inputs.msvc-uwp }}
 
       # LLVM's own repository, for a newer clang and libc++ than the distribution ships;
       # on Windows its own archive, for a clang-cl as new as Visual Studio's STL needs.
@@ -346,12 +326,23 @@ jobs:
         with:
           version: ${{ inputs.cmake-version }}
 
-      - name: macOS deployment target
-        if: inputs.macos-deployment-target != '' && runner.os == 'macOS'
-        shell: bash
-        env:
-          TARGET: ${{ inputs.macos-deployment-target }}
-        run: echo "MACOSX_DEPLOYMENT_TARGET=$TARGET" >> "$GITHUB_ENV"
+      # Before anything that asks xcrun for a compiler or an SDK.
+      - name: Set up Apple
+        if: runner.os == 'macOS' && (inputs.xcode-version != '' || inputs.macos-deployment-target != '' || inputs.ios-sdk != '')
+        uses: $/actions/apple
+        with:
+          xcode-version: ${{ inputs.xcode-version }}
+          macos-deployment-target: ${{ inputs.macos-deployment-target }}
+          ios-sdk: ${{ inputs.ios-sdk }}
+          ios-deployment-target: ${{ inputs.ios-deployment-target }}
+
+      - name: Set up Android
+        if: inputs.android-abi != ''
+        uses: $/actions/android
+        with:
+          abi: ${{ inputs.android-abi }}
+          api: ${{ inputs.android-api }}
+          ndk-version: ${{ inputs.android-ndk-version }}
 
       # A pinned SDK release, checked against its sha256: see actions/openorbis.
       - name: Install OpenOrbis

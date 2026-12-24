@@ -37,10 +37,7 @@ runs:
     - name: Allow user namespaces
       if: inputs.sandbox == 'true'
       shell: bash
-      run: |
-        if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-        fi
+      run: sudo sysctl --ignore -w kernel.apparmor_restrict_unprivileged_userns=0
 
     - name: Turn the plugins on
       shell: bash

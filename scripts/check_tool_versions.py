@@ -2,17 +2,18 @@
 
 Dependabot has no Chocolatey ecosystem, so the Inno Setup version inno-setup.yml
 installs would go stale silently, as would the OpenOrbis release actions/openorbis
-pins by sha256 and the devkitPro and linux-image images cpp-build.yml pins by
-digest inside an expression. This compares them with the newest stable Inno Setup
-on the Chocolatey community feed, the latest OpenOrbis release on GitHub, the
-newest dated devkitPro tags on Docker Hub and the buildpack-deps tags' current
-builds, and fails when a newer one is out, so the weekly run says so.
+pins by sha256 and the devkitPro, linux-image and Retro68 images cpp-build.yml
+pins by digest inside an expression. This compares them with the newest stable
+Inno Setup on the Chocolatey community feed, the latest OpenOrbis release on
+GitHub, the newest dated devkitPro tags on Docker Hub and the current builds of
+the buildpack-deps and Retro68 tags, and fails when a newer one is out, so the weekly run says so.
 
 Usage:
     check_tool_versions.py
 """
 
 import datetime
+import hashlib
 import json
 import re
 import sys
@@ -34,6 +35,11 @@ DEVKITPRO_IMAGE = re.compile(r"devkitpro/([\w-]+):(\d{8})@sha256:[0-9a-f]{64}")
 LINUX_IMAGE = re.compile(r'"([\w.-]+)":"buildpack-deps:([\w.-]+)@(sha256:[0-9a-f]{64})"')
 BUILDPACK_TAG = "https://hub.docker.com/v2/repositories/library/buildpack-deps/tags/{tag}"
 SETTLE = datetime.timedelta(days=7)
+# classic-mac's image has no tag but latest, rebuilt for each change.
+RETRO68_IMAGE = re.compile(r"ghcr\.io/autc04/retro68:latest@(sha256:[0-9a-f]{64})")
+GHCR = "https://ghcr.io/v2/autc04/retro68/"
+GHCR_TOKEN = "https://ghcr.io/token?scope=repository:autc04/retro68:pull"
+OCI = ", ".join(f"application/vnd.oci.image.{kind}.v1+json" for kind in ("index", "manifest"))
 
 ATOM = "{http://www.w3.org/2005/Atom}"
 DATA = "{http://schemas.microsoft.com/ado/2007/08/dataservices}"
@@ -41,8 +47,14 @@ META = "{http://schemas.microsoft.com/ado/2007/08/dataservices/metadata}"
 
 
 def fetch(url):
-    """The body at url, waiting up to 30 seconds for it."""
-    with urllib.request.urlopen(url, timeout=30) as response:
+    """The body at url, waiting up to 30 seconds for it; GHCR's with the anonymous token it wants."""
+    request = urllib.request.Request(url)
+    if url.startswith(GHCR):
+        token = json.loads(fetch(GHCR_TOKEN))["token"]
+        request.add_header("Accept", OCI)
+        # Not on to the storage a blob redirects to, which refuses it.
+        request.add_unredirected_header("Authorization", f"Bearer {token}")
+    with urllib.request.urlopen(request, timeout=30) as response:
         return response.read()
 
 
@@ -51,9 +63,8 @@ def parse_feed(xml):
     root = ET.fromstring(xml)
     found = []
     for entry in root.iter(f"{ATOM}entry"):
-        props = entry.find(f"{META}properties")
-        version = props.findtext(f"{DATA}Version")
-        found.append((version, props.findtext(f"{DATA}IsPrerelease") == "true"))
+        version = entry.findtext(f"{META}properties/{DATA}Version")
+        found.append((version, entry.findtext(f"{META}properties/{DATA}IsPrerelease") == "true"))
     following = next((link.get("href") for link in root.findall(f"{ATOM}link") if link.get("rel") == "next"),
                      None)
     return found, following
@@ -77,8 +88,7 @@ def latest_stable(get=fetch, url=FEED):
 
 def pinned(workflow=INNO_WORKFLOW):
     """The inno-setup-version default inno-setup.yml installs."""
-    match = re.search(r'inno-setup-version:.*?default:\s*"([^"]+)"', workflow.read_text(), re.DOTALL)
-    return match.group(1)
+    return re.findall(r'inno-setup-version:.*?default:\s*"([^"]+)"', workflow.read_text(), re.DOTALL)[0]
 
 
 def pinned_openorbis(script=OPENORBIS_SCRIPT):
@@ -114,18 +124,34 @@ def latest_buildpack(tag, get=fetch):
     return found["digest"], datetime.datetime.fromisoformat(found["last_updated"].replace("Z", "+00:00"))
 
 
-def check_linux_images(cpp_build, get, now):
-    """A line per linux-image, and whether any has a rebuild older than SETTLE to move to."""
-    lines, stale = [], False
+def latest_retro68(get=fetch):
+    """The digest Retro68's image has on GHCR now, and when it was built."""
+    index = get(f"{GHCR}manifests/latest")
+    image = json.loads(get(f"{GHCR}manifests/{json.loads(index)['manifests'][0]['digest']}"))
+    built = json.loads(get(f"{GHCR}blobs/{image['config']['digest']}"))["created"]
+    # A digest is the sha256 of the manifest as served. Its time has nanoseconds, too fine to parse.
+    return (f"sha256:{hashlib.sha256(index).hexdigest()}",
+            datetime.datetime.fromisoformat(built[:19]).replace(tzinfo=datetime.timezone.utc))
+
+
+def rebuilt_images(cpp_build, get):
+    """Each image pinned from a tag rebuilt in place: its input, tag and digest, and its latest build."""
     for name, tag, digest in pinned_linux_images(cpp_build):
-        newest, built = latest_buildpack(tag, get)
+        yield f"linux-image {name}", f"buildpack-deps:{tag}", digest, latest_buildpack(tag, get)
+    for digest in RETRO68_IMAGE.findall(cpp_build.read_text()):
+        yield "classic-mac", "ghcr.io/autc04/retro68:latest", digest, latest_retro68(get)
+
+
+def check_rebuilt_images(cpp_build, get, now):
+    """A line per rebuilt image, and whether any has a rebuild older than SETTLE to move to."""
+    lines, stale = [], False
+    for name, tag, digest, (newest, built) in rebuilt_images(cpp_build, get):
         if newest != digest and now - built >= SETTLE:
-            lines.append(f"::error file={cpp_build.relative_to(ROOT)}::buildpack-deps:{tag} was rebuilt on "
-                         f"{built:%Y-%m-%d}. Move cpp-build.yml's linux-image {name} to "
-                         f"buildpack-deps:{tag}@{newest}.")
+            lines.append(f"::error file={cpp_build.relative_to(ROOT)}::{tag} was rebuilt on "
+                         f"{built:%Y-%m-%d}. Move cpp-build.yml's {name} to {tag}@{newest}.")
             stale = True
         else:
-            lines.append(f"linux-image {name} (buildpack-deps:{tag}) is current")
+            lines.append(f"{name} ({tag}) is current")
     return lines, stale
 
 
@@ -146,7 +172,7 @@ def main(get=fetch, workflow=INNO_WORKFLOW, openorbis=OPENORBIS_SCRIPT, cpp_buil
             status = 1
         else:
             print(f"{name} {current} is the newest")
-    lines, stale = check_linux_images(cpp_build, get, now or datetime.datetime.now(datetime.timezone.utc))
+    lines, stale = check_rebuilt_images(cpp_build, get, now or datetime.datetime.now(datetime.timezone.utc))
     for line in lines:
         print(line)
     return 1 if stale else status

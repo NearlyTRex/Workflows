@@ -1,0 +1,32 @@
+name: Apple
+description: >-
+  Picks a macOS runner's Xcode, and sets the oldest macOS or iOS its builds run on; for iOS, with a
+  CMake toolchain file as IOS_TOOLCHAIN_FILE. Each input left empty changes nothing. See
+  setup_apple.py.
+
+inputs:
+  xcode-version:
+    description: One of the image's Xcodes, e.g. 26.3
+    default: ""
+  macos-deployment-target:
+    description: The oldest macOS the binaries run on, e.g. 11.0
+    default: ""
+  ios-sdk:
+    description: iphoneos for devices, or iphonesimulator
+    default: ""
+  ios-deployment-target:
+    description: With ios-sdk, the oldest iOS the binaries run on, e.g. 15.0
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        SCRIPT: ${{ github.action_path }}/setup_apple.py
+        TOOLCHAIN: ${{ github.action_path }}/cmake/iOSToolchain.cmake
+        XCODE_VERSION: ${{ inputs.xcode-version }}
+        MACOS_TARGET: ${{ inputs.macos-deployment-target }}
+        IOS_SDK: ${{ inputs.ios-sdk }}
+        IOS_TARGET: ${{ inputs.ios-deployment-target }}
+      run: python3 "$SCRIPT"

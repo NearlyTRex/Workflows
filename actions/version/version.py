@@ -6,7 +6,8 @@ Usage:
 
 FILE is a pyproject.toml ([project] version), package.json, CMakeLists.txt
 (project(... VERSION X.Y.Z)), or any other file holding just the version.
-bump rewrites the file in place and refuses a version that is not higher.
+bump rewrites the file in place and refuses a version that is not higher. An empty spec, as an
+action's unset input gives, bumps nothing and prints the version as it is.
 """
 
 import re
@@ -90,9 +91,9 @@ def main(argv):
         if len(argv) == 2 and argv[0] == "read":
             print(read(argv[1]))
         elif len(argv) == 3 and argv[0] == "bump":
-            print(bump(argv[1], argv[2]))
+            print(bump(argv[1], argv[2]) if argv[2] else read(argv[1]))
         else:
-            print(__doc__.strip(), file=sys.stderr)
+            print(str(__doc__).strip(), file=sys.stderr)
             return 2
     except (OSError, VersionError) as e:
         print(f"error: {e}", file=sys.stderr)

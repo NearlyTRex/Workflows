@@ -1,0 +1,21 @@
+name: Ruff
+description: >-
+  Checks the working directory with ruff, by the project's own ruff config, or without one for the
+  given rules. Needs setup-tools first. See run_ruff.py.
+
+inputs:
+  select:
+    description: Comma-separated rules for a project with no ruff config
+    required: true
+  working-directory:
+    default: "."
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        SCRIPT: ${{ github.action_path }}/run_ruff.py
+        SELECT: ${{ inputs.select }}
+      run: python3 "$SCRIPT" "$RUNNER_TEMP/workflow-tools/bin/ruff"

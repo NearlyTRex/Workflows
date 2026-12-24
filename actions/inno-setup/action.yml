@@ -1,0 +1,30 @@
+name: Inno Setup
+description: >-
+  Installs an Inno Setup release from Chocolatey and compiles an installer script with it, giving
+  the script its version. Windows runners. See inno_setup.py.
+
+inputs:
+  inno-setup-version:
+    required: true
+  script:
+    description: The .iss file to compile
+    required: true
+  version:
+    description: The version the installer carries
+    required: true
+  version-define:
+    description: The preprocessor name the script reads the version from
+    required: true
+
+runs:
+  using: composite
+  steps:
+    # Not bash, which would put its own tools ahead of Windows' on PATH
+    - shell: pwsh
+      env:
+        SCRIPT: ${{ github.action_path }}/inno_setup.py
+        INNO_VERSION: ${{ inputs.inno-setup-version }}
+        INSTALLER: ${{ inputs.script }}
+        VERSION: ${{ inputs.version }}
+        DEFINE: ${{ inputs.version-define }}
+      run: python $env:SCRIPT

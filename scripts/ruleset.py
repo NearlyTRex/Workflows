@@ -11,6 +11,7 @@ from pathlib import Path
 
 _spec = importlib.util.spec_from_file_location(
     "checks_passed", Path(__file__).resolve().parent.parent / "actions" / "checks-passed" / "checks_passed.py")
+assert _spec and _spec.loader
 checks_passed = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(checks_passed)
 

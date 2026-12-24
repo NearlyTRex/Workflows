@@ -9,17 +9,7 @@ description: >-
 runs:
   using: composite
   steps:
-    - name: Find the style
-      id: style
-      shell: bash
-      run: |
-        if [ -f .clang-format ] || [ -f _clang-format ]; then
-          echo "found=true" >> "$GITHUB_OUTPUT"
-        else
-          echo "No .clang-format file; skipping"
-        fi
-
-    - if: steps.style.outputs.found == 'true'
+    - if: hashFiles('.clang-format', '_clang-format') != ''
       uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
       id: python
       with:
@@ -27,7 +17,7 @@ runs:
         update-environment: false
 
     - name: Check formatting
-      if: steps.style.outputs.found == 'true'
+      if: hashFiles('.clang-format', '_clang-format') != ''
       shell: bash
       env:
         PYTHON: ${{ steps.python.outputs.python-path }}

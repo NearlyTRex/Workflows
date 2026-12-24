@@ -7,22 +7,27 @@ on, with push credentials. Sets the step output message, with the date filled in
 """
 
 import datetime
+import importlib.util
 import os
-import subprocess
 import sys
+from pathlib import Path
+
+
+def load_diff_paths():
+    """The diff-paths action's script, which wrote the patch and knows where."""
+    path = Path(__file__).resolve().parent.parent / "diff-paths" / "diff_paths.py"
+    spec = importlib.util.spec_from_file_location("diff_paths", path)
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+diff_paths = load_diff_paths()
+git, patch_path = diff_paths.git, diff_paths.patch_path
 
 BOT_NAME = "github-actions[bot]"
 BOT_EMAIL = "41898282+github-actions[bot]@users.noreply.github.com"
-
-
-def patch_path(env):
-    """PATCH, or changes.patch in RUNNER_TEMP when it's empty."""
-    return env.get("PATCH") or os.path.join(env["RUNNER_TEMP"], "changes.patch")
-
-
-def git(*args, check=True, **kwargs):
-    """Run git with args, passing kwargs to subprocess.run."""
-    return subprocess.run(["git", *args], check=check, **kwargs)
 
 
 def main(env=None, today=None):

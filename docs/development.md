@@ -27,12 +27,23 @@ so one pin fixes the whole chain. The actions are:
 | `shellcheck` | Finds tracked shell scripts by extension and shebang, and shellchecks them |
 | `llvm` | An LLVM release from apt.llvm.org beside the runner's clang, or from LLVM's Windows archive first on `PATH`, for `cpp-build`'s `llvm-version` |
 | `openorbis` | A pinned OpenOrbis PS4 Toolchain release, its LLVM and its CMake toolchain and helpers, for `cpp-build`'s `openorbis-version` |
+| `android` | The runner's NDK set up for one ABI and API level, or another NDK installed, with a CMake toolchain file, for `cpp-build`'s `android-abi` |
+| `apple` | A macOS runner's Xcode, and the oldest macOS or iOS its builds run on, with a CMake toolchain file for iOS, for `cpp-build`'s `xcode-version`, `macos-deployment-target` and `ios-sdk` |
+| `msvc` | A Visual Studio Developer Command Prompt's environment for every later step, for `cpp-build`'s `msvc` and `msvc-uwp` |
+| `build-target` | Fails when `cpp-build`'s inputs name an unknown target, two images, or one the runner can't build for |
+| `install-packages` | Packages from apt on Linux, with or without sudo, or Homebrew on macOS |
+| `inno-setup` | Installs Inno Setup and compiles an installer script, for `inno-setup` |
+| `python-install` | Installs a Python project and its test requirements, from the lock when there is one, for `python-ci` |
+| `ruff`, `yamllint` | Each by the repo's own config, or by a default without one, for `python-ci` and `lint` |
+| `pip-audit` | Audits each hash-locked requirements file by itself, for `security` |
+| `check-inline-scripts` | Fails on a branch or loop in a `run:` step, for `lint`'s `inline-scripts` |
 | `cmake` | A CMake release from Kitware, checked against the release's SHA-256 list, first on `PATH`, for `cpp-build`'s `cmake-version` |
-| `os-floor` | Fails when a binary, or one inside an archive, needs a newer glibc, macOS or Windows than its floor, for `cpp-build`'s `os-floors` |
+| `os-floor` | Fails when a binary, or one inside an archive, needs a newer glibc, macOS, iOS, Android or Windows than its floor, for `cpp-build`'s `os-floors` |
 | `checks-passed` | Fails unless every other job of the workflow passed and is in its `needs`, for `checks-passed` |
 | `gate-guard` | Fails when a change loosens a quality gate; [`gate_guard.py`](../actions/gate-guard/gate_guard.py) runs locally too |
 | `check-runner-labels` | Fails on a `-latest` runner label in the repo's workflows, for `lint`'s `pinned-runners` |
-| `build-env` | Parallel jobs, ccache, and `ci-phase`, `ci-clang-tidy`, `ci-cpp-coverage` and `ci-msix` on `PATH` for `cpp-build` |
+| `build-env` | Parallel jobs, ccache, and `ci-phase`, `ci-clang-tidy`, `ci-cppcheck`, `ci-headers`, `ci-sanitize`, `ci-cpp-coverage`, `ci-mutation`, `ci-msix` and `ci-apk` on `PATH` for `cpp-build` |
+| `mutation` | Breaks a pull request's changed lines and fails when the tests don't notice, for `python-ci`'s `mutation-source` |
 | `ccache-stats` | Prints ccache's statistics and warns when `ccache-max-size` was too small |
 | `windows-test` | Runs a folder of test programs on Windows under full page heap, and a failing one again under cdb, for `windows-test` |
 | `check-json`, `check-toml` | Parse every tracked JSON or TOML file |
@@ -69,12 +80,15 @@ standards in `pyproject.toml`'s `[tool.testrex]`, with no baseline: every findin
 `self-ci.yml` and `self-security.yml` run this repo's checks through its own reusable workflows. The
 fixtures in `tests/fixtures` go through `python-ci`, `cpp-build` (the PS4 fixture with
 `openorbis-version`, packaged and validated, the Switch fixture with `devkitpro`, made into an NRO,
-and the UWP fixture with `msvc-uwp`, packaged by `ci-msix`), `compose-test`, `inno-setup` and
-`container-scan`, and `release.yml` runs as a dry run over the C++ fixture's builds, so a change
-here is tested by the same workflows callers use, release included. The C++ fixture's builds are
-also attested for real, except on pull requests from forks, which can't sign. The library releases
-itself from `VERSION` through `self-prepare-release.yml` and `self-release.yml`, which runs all of
-`self-ci.yml` before it publishes: every repo pinned here is offered the release.
+the classic Mac fixture with `classic-mac`, for each of its targets, the Android fixture with
+`android-abi`, packaged by `ci-apk`, the iOS fixture with `ios-sdk`, in the macOS job to need one
+Mac runner rather than two, and the UWP fixture with `msvc-uwp`, packaged by `ci-msix`),
+`compose-test`, `inno-setup` and `container-scan`, and `release.yml` runs as a dry run over the C++
+fixture's builds, so a change here is tested by the same workflows callers use, release included.
+The C++ fixture's builds are also attested for real, except on pull requests from forks, which can't
+sign. The library releases itself from `VERSION` through `self-prepare-release.yml` and
+`self-release.yml`, which runs all of `self-ci.yml` before it publishes: every repo pinned here is
+offered the release.
 
 ### Canary runs before a release
 
@@ -104,10 +118,10 @@ The shell coverage and sandbox plugins, and their corpus and shfmt cross-check, 
 [TestRex](https://github.com/NearlyTRex/TestRex).
 
 Dependabot has no Chocolatey ecosystem, and can't see the OpenOrbis release `actions/openorbis`
-pins or the devkitPro and `linux-image` images `cpp-build.yml` names inside an expression, so
-`self-tool-versions.yml` checks them every week, and fails with the version or digest to move to
-when a newer one is out. A `linux-image` tag is rebuilt in place, so its new digest counts once
-it is 7 days old, as Dependabot's cooldown does.
+pins or the devkitPro, `linux-image` and Retro68 images `cpp-build.yml` names inside an
+expression, so `self-tool-versions.yml` checks them every week, and fails with the version or
+digest to move to when a newer one is out. The `linux-image` and Retro68 tags are rebuilt in
+place, so a new digest counts once it is 7 days old, as Dependabot's cooldown does.
 
 actionlint doesn't understand `$/` yet, so the `actionlint` action leaves those uses out; zizmor
 does understand it.

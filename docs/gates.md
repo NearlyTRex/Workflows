@@ -45,11 +45,13 @@ job differently in each workflow, since a ruleset knows checks by that name alon
 rather than met:
 
 - **pytest-testrex:** a baseline or limit raised, a rule, source or suite dropped, a check turned
-  off, an exception added, or a dependency the layers used to forbid.
+  off, types checked less strictly, an exception added, or a dependency the layers used to forbid.
 - **Ruff and coverage:** a rule dropped or ignored, a file excluded, or a coverage floor lowered
-  or removed in any script, workflow or config.
-- **Workflows:** a reusable workflow or action no longer called, a check switched off, or a step
-  allowed to fail.
+  or removed, or `ci-cppcheck`, `ci-headers` or `ci-mutation` allowed more findings, in any
+  script, workflow or config.
+- **Dependencies:** a package added to `approved_dependencies`, or newly ignored by deptry.
+- **Workflows:** a reusable workflow, action or `ci-` check no longer called, a check switched off,
+  or a step allowed to fail.
 - **Linter configs:** any change to one, such as `.clang-tidy`, and any addition to an ignore
   list, such as `.trivyignore`. It can't tell whether a changed config is stricter, so a person
   looks at it.
@@ -85,3 +87,49 @@ python3 ~/Repositories/Workflows/actions/gate-guard/gate_guard.py --base origin/
 
 The label makes loosening a gate visible; it doesn't prevent it. An agent that uses its owner's `gh`
 login can add the label, so give it a token that can't when that matters.
+
+## Mutation testing
+
+Coverage says a line ran, not that a test would fail if it were wrong. `ci-mutation` checks that: it
+breaks each line a change touched, one at a time, and fails when the tests still pass. It swaps
+comparisons, `and` and `or`, and arithmetic, negates conditions, and drops returned values and
+calls, in Python, C, C++, JavaScript and TypeScript:
+
+```text
+mutation: 37 caught, 1 missed, 2 didn't build, 0 not tried
+  src/shop.py:41: no test fails when this is `if price >= limit:`
+```
+
+In [`python-ci`](python.md) it runs on pull requests:
+
+```yaml
+with:
+  mutation-source: src
+  mutation-test-command: python -m pytest -x -q tests/unit
+```
+
+In [`cpp-build`](cpp.md) it is a command, and needs the commit the pull request is merged onto:
+
+```yaml
+with:
+  fetch-depth: 2
+  test-command: |
+    ci-phase Mutation ci-mutation --base HEAD^1 --source src \
+      --setup "cmake -S . -B build -G Ninja" --build "cmake --build build" \
+      -- ctest --test-dir build --stop-on-failure
+```
+
+Before a push it needs only Python, on Linux or macOS, and compares with origin's main branch:
+
+```bash
+python3 ~/Repositories/Workflows/actions/build-env/ci_mutation.py --source src -- pytest -x -q
+```
+
+- **Your files are safe.** It works in a copy under the temporary directory. The copy has what git
+  tracks and new files; `--link node_modules` shares an ignored path with it.
+- **Time.** The tests run once for each broken line, so give it a fast command that stops at the
+  first failure. It breaks at most `--limit` (40) lines and stops after `--minutes` (10), counting
+  what it left out rather than failing. `-j` tests in several copies at once.
+- **Unread files.** A file the tests don't notice losing altogether is reported once.
+- **Changes nobody can see.** Mark a line whose change makes no difference with a comment,
+  `no-mutate: why`, which `gate-guard` reports, or let some through with `--allowed`.

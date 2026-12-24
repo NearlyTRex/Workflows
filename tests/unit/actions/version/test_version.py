@@ -62,5 +62,7 @@ def test_cli(tmp_path, capsys):
     assert capsys.readouterr().out == "0.1.1\n"
     assert version.main(["read", str(path)]) == 0
     assert capsys.readouterr().out == "0.1.1\n"
+    assert version.main(["bump", str(path), ""]) == 0
+    assert capsys.readouterr().out == "0.1.1\n"
     assert version.main(["bump", str(path), "0.0.1"]) == 1
     assert version.main(["nonsense"]) == 2

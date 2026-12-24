@@ -115,15 +115,18 @@ def test_tools_are_put_on_path(tmp_path, capsys):
     env, path, out = run(tmp_path, capsys, TOOLS=str(ACTION), RUNNER_OS="Linux")
     bin_dir = tmp_path / "temp" / "ci-tools"
     assert env == {} and path == [str(bin_dir)]
-    assert f"ci-phase, ci-clang-tidy, ci-cpp-coverage and ci-msix in {bin_dir}" in out
-    assert sorted(launcher.name for launcher in bin_dir.iterdir()) == ["ci-clang-tidy", "ci-cpp-coverage", "ci-msix", "ci-phase"]
+    assert f"ci-phase, ci-clang-tidy, ci-cppcheck, ci-headers, ci-sanitize, ci-cpp-coverage, ci-mutation, ci-msix, ci-apk in {bin_dir}" in out
+    assert sorted(launcher.name for launcher in bin_dir.iterdir()) == [
+        "ci-apk", "ci-clang-tidy", "ci-cpp-coverage", "ci-cppcheck", "ci-headers", "ci-msix", "ci-mutation",
+        "ci-phase", "ci-sanitize"]
 
 
 def test_windows_gets_cmd_launchers_too(tmp_path, capsys):
     run(tmp_path, capsys, TOOLS=str(ACTION), RUNNER_OS="Windows")
     bin_dir = tmp_path / "temp" / "ci-tools"
     assert sorted(launcher.name for launcher in bin_dir.glob("*.cmd")) == [
-        "ci-clang-tidy.cmd", "ci-cpp-coverage.cmd", "ci-msix.cmd", "ci-phase.cmd"]
+        "ci-apk.cmd", "ci-clang-tidy.cmd", "ci-cpp-coverage.cmd", "ci-cppcheck.cmd", "ci-headers.cmd",
+        "ci-msix.cmd", "ci-mutation.cmd", "ci-phase.cmd", "ci-sanitize.cmd"]
     assert (bin_dir / "ci-msix.cmd").read_bytes() == (
         f'@"{build_env.sys.executable}" "{ACTION / "ci_msix"}.py" %*\r\n'.encode())
 

@@ -4,7 +4,9 @@ name: Python CI
 # lints it with ruff, runs any extra commands, then the tests, which fail
 # below 100% coverage unless coverage-fail-under says otherwise. With
 # shell-coverage-source, the bash scripts the tests run are measured too, and
-# with node-version and js-coverage-source, the JavaScript ones.
+# with node-version and js-coverage-source, the JavaScript ones. With
+# mutation-source, a pull request's changed lines are also broken one at a time,
+# and the tests must notice.
 on:
   workflow_call:
     inputs:
@@ -84,6 +86,26 @@ on:
         description: "Also count the right side of each && || ?? and each arm of ?: as a statement that must run"
         type: boolean
         default: false
+      mutation-source:
+        description: Space-separated files or directories whose lines a pull request changed are broken one at a time, which the tests must notice. Empty leaves it off
+        type: string
+        default: ""
+      mutation-exclude:
+        description: Regex of paths to leave alone, matched from the repo root
+        type: string
+        default: ""
+      mutation-test-command:
+        description: Runs once for each broken line, so stop at the first failure and leave out slow or unrelated tests
+        type: string
+        default: python -m pytest -x -q
+      mutation-allowed:
+        description: How many broken lines the tests may miss
+        type: string
+        default: "0"
+      mutation-minutes:
+        description: When to stop breaking new lines; what is left out is counted, not failed
+        type: string
+        default: "10"
 
 permissions: {}
 
@@ -91,7 +113,7 @@ jobs:
   test:
     name: Tests
     runs-on: ${{ inputs.runs-on }}
-    timeout-minutes: 20
+    timeout-minutes: ${{ inputs.mutation-source != '' && 40 || 20 }}
     permissions:
       contents: read
     defaults:
@@ -101,6 +123,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The mutation check compares a pull request's merge with its base
+          fetch-depth: ${{ inputs.mutation-source != '' && 2 || 1 }}
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -113,19 +137,10 @@ jobs:
             ${{ inputs.working-directory }}/requirements*.txt
 
       - name: Install
-        env:
-          LOCK: ${{ inputs.lock-file }}
-        run: |
-          if [ -f "$LOCK" ]; then
-            pip install --require-hashes --no-deps -r "$LOCK"
-            # A repo that only uses Python for its tests, such as a Node
-            # project tested through pytest-testrex, has nothing to install.
-            if grep -qs '^\[project\]' pyproject.toml || [ -f setup.py ]; then
-              pip install --no-deps --no-build-isolation -e .
-            fi
-          else
-            pip install -e ".[dev]"
-          fi
+        uses: $/actions/python-install
+        with:
+          lock-file: ${{ inputs.lock-file }}
+          working-directory: ${{ inputs.working-directory }}
 
       - if: inputs.node-version != ''
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -147,15 +162,10 @@ jobs:
 
       - name: Ruff
         if: inputs.ruff
-        env:
-          SELECT: ${{ inputs.ruff-select }}
-        run: |
-          ruff="$RUNNER_TEMP/workflow-tools/bin/ruff"
-          if grep -qs '^\[tool\.ruff' pyproject.toml || [ -f ruff.toml ] || [ -f .ruff.toml ]; then
-            "$ruff" check --output-format github .
-          else
-            "$ruff" check --select "$SELECT" --output-format github .
-          fi
+        uses: $/actions/ruff
+        with:
+          select: ${{ inputs.ruff-select }}
+          working-directory: ${{ inputs.working-directory }}
 
       - name: Commands
         if: inputs.commands != ''
@@ -194,4 +204,15 @@ jobs:
         with:
           test-command: ${{ inputs.test-command }}
           fail-under: ${{ inputs.coverage-fail-under }}
+          working-directory: ${{ inputs.working-directory }}
+
+      - name: Mutation
+        if: inputs.mutation-source != '' && github.event_name == 'pull_request'
+        uses: $/actions/mutation
+        with:
+          source: ${{ inputs.mutation-source }}
+          exclude: ${{ inputs.mutation-exclude }}
+          test-command: ${{ inputs.mutation-test-command }}
+          allowed: ${{ inputs.mutation-allowed }}
+          minutes: ${{ inputs.mutation-minutes }}
           working-directory: ${{ inputs.working-directory }}

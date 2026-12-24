@@ -3,12 +3,16 @@
 import struct
 
 SHT_STRTAB = 3
+SHT_NOTE = 7
 SHT_GNU_VERNEED = 0x6ffffffe
 LC_SEGMENT_64 = 0x19
 LC_VERSION_MIN_MACOSX = 0x24
+LC_VERSION_MIN_IPHONEOS = 0x25
 LC_BUILD_VERSION = 0x32
 PLATFORM_MACOS = 1
 PLATFORM_IOS = 2
+PLATFORM_TVOS = 3
+PLATFORM_IOS_SIMULATOR = 7
 
 
 def verneed_section(needs, order, string):
@@ -25,8 +29,15 @@ def verneed_section(needs, order, string):
     return bytes(section)
 
 
-def build_elf(needs, wide=True, little=True):
-    """An ELF whose version needs are needs, after an unrelated string table; ELFCLASS64 when wide."""
+def build_note(name, kind, desc, little=True):
+    """One ELF note, its name and description each padded to four bytes."""
+    name += b"\0"
+    padded = [part + bytes(-len(part) % 4) for part in (name, desc)]
+    return struct.pack(("<" if little else ">") + "III", len(name), len(desc), kind) + b"".join(padded)
+
+
+def build_elf(needs, wide=True, little=True, notes=b""):
+    """An ELF whose version needs are needs, after a string table and a note section; ELFCLASS64 when wide."""
     order = "<" if little else ">"
     strings = bytearray(b"\0")
 
@@ -37,18 +48,20 @@ def build_elf(needs, wide=True, little=True):
     verneed = verneed_section(needs, order, string)
     header_size = 64 if wide else 52
     verneed_offset = header_size + len(strings)
-    sections_offset = verneed_offset + len(verneed)
+    notes_offset = verneed_offset + len(verneed)
+    sections_offset = notes_offset + len(notes)
     section_format, section_size = (order + "IIQQQQIIQQ", 64) if wide else (order + "IIIIIIIIII", 40)
     sections = [
         struct.pack(section_format, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
         struct.pack(section_format, 0, SHT_STRTAB, 0, 0, header_size, len(strings), 0, 0, 1, 0),
         struct.pack(section_format, 0, SHT_GNU_VERNEED, 0, 0, verneed_offset, len(verneed), 1, len(needs), 4, 0),
+        struct.pack(section_format, 0, SHT_NOTE, 0, 0, notes_offset, len(notes), 0, 0, 4, 0),
     ]
     ident = b"\x7fELF" + bytes([2 if wide else 1, 1 if little else 2, 1]) + bytes(9)
     fields = order + ("HHIQQQIHHHHHH" if wide else "HHIIIIIHHHHHH")
     header = ident + struct.pack(fields, 3, 62, 1, 0, 0, sections_offset, 0, header_size, 0, 0,
                                  section_size, len(sections), 1)
-    return header + bytes(strings) + verneed + b"".join(sections)
+    return header + bytes(strings) + verneed + notes + b"".join(sections)
 
 
 def pack_version(version):
@@ -61,9 +74,9 @@ def build_version(version, platform=PLATFORM_MACOS):
     return struct.pack("<IIIIII", LC_BUILD_VERSION, 24, platform, pack_version(version), 0, 0)
 
 
-def version_min(version):
-    """An LC_VERSION_MIN_MACOSX load command, as older linkers wrote."""
-    return struct.pack("<IIII", LC_VERSION_MIN_MACOSX, 16, pack_version(version), 0)
+def version_min(version, command=LC_VERSION_MIN_MACOSX):
+    """An LC_VERSION_MIN_ load command, macOS's by default, as older linkers wrote."""
+    return struct.pack("<IIII", command, 16, pack_version(version), 0)
 
 
 def other_command():
