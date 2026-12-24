@@ -177,7 +177,8 @@ def test_the_real_workflow_pins_a_retro68_image():
 
 @pytest.mark.parametrize("pinned, built, status, said", [
     (INDEX_DIGEST, "2026-11-01T18:51:22.123456789Z", 0, "classic-mac (ghcr.io/autc04/retro68:latest) is current"),
-    ("sha256:" + "a" * 64, "2026-11-18T18:51:22.123456789Z", 0, "is current"),
+    ("sha256:" + "a" * 64, "2026-11-18T18:51:22.123456789Z", 0,
+     "is current until 2026-11-25, when the build of 2026-11-18 has settled"),
     ("sha256:" + "a" * 64, "2026-11-01T18:51:22.123456789Z", 1,
      "::error file=cpp-build.yml::ghcr.io/autc04/retro68:latest was rebuilt on 2026-11-01. Move cpp-build.yml's "
      f"classic-mac to ghcr.io/autc04/retro68:latest@{INDEX_DIGEST}."),
@@ -217,6 +218,19 @@ def test_fetch_reads_the_url(monkeypatch):
     monkeypatch.setattr(tools.urllib.request, "urlopen", web)
     assert tools.fetch("https://example.test") == b"body"
     assert web.requests[0].header_items() == []
+
+
+@pytest.mark.parametrize("url, token, sent", [
+    (tools.OPENORBIS_LATEST, "s3cret", {"Authorization": "Bearer s3cret"}),
+    (tools.OPENORBIS_LATEST, "", {}),
+    ("https://example.test", "s3cret", {}),
+])
+def test_fetch_gives_the_github_token_to_github_alone(monkeypatch, url, token, sent):
+    web = Web(b"{}")
+    monkeypatch.setattr(tools.urllib.request, "urlopen", web)
+    monkeypatch.setenv("GITHUB_TOKEN", token)
+    tools.fetch(url)
+    assert web.requests[0].unredirected_hdrs == sent
 
 
 def test_fetch_gives_ghcr_a_token_that_redirects_do_not_get(monkeypatch):
