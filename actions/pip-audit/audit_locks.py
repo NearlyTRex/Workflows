@@ -6,10 +6,12 @@ FILES is separated by whitespace, and may hold globs. One lock at a time: each i
 environment, and pip-audit given several refuses a package they pin at different versions.
 
 A vulnerability that has no fix yet and that the code can't reach is accepted in .pip-audit-ignore,
-one to a line with the reason: `CVE-2026-1234  # only affects the TIFF reader, which nothing calls`.
-It fails again once a fixed version is out, or when no file has it any more.
+one to a line with the last day to accept it, at most 90 days ahead, and the reason:
+`CVE-2026-1234 exp:2027-03-01  # only affects the TIFF reader, which nothing calls`. It fails again
+after that day, once a fixed version is out, or when no file has it any more.
 """
 
+import datetime
 import glob
 import json
 import os
@@ -19,6 +21,7 @@ import tempfile
 from pathlib import Path
 
 IGNORE_FILE = ".pip-audit-ignore"
+MAX_DAYS = 90
 OPTIONS = ("--require-hashes", "--disable-pip", "--strict", "--progress-spinner", "off", "-f", "json")
 
 
@@ -27,17 +30,34 @@ def lock_files(patterns):
     return [name for pattern in patterns.split() for name in sorted(glob.glob(pattern)) or [pattern]]
 
 
-def read_ignored(path):
-    """The accepted vulnerabilities as {id: line number}, and an error for each without a reason."""
+def expiry_problem(name, expiry, today):
+    """What is wrong with an accepted vulnerability's exp: date, or None when it is still to come."""
+    latest = today + datetime.timedelta(days=MAX_DAYS)
+    try:
+        last_day = datetime.date.fromisoformat(expiry)
+    except ValueError:
+        return f"{name} needs the last day to accept it, at most {MAX_DAYS} days ahead: `{name} exp:{latest}  # reason`"
+    if last_day > latest:
+        return f"{name} is accepted until {last_day}, more than {MAX_DAYS} days ahead: use {latest} or sooner"
+    if last_day < today:
+        return (f"{name} was accepted until {last_day}: do without the package, or if the reason still holds, "
+                "ask a maintainer to set a new date")
+    return None
+
+
+def read_ignored(path, today):
+    """The accepted vulnerabilities as {id: line number}, and an error for each without a reason or a valid date."""
     ignored, errors = {}, []
     text = path.read_text(encoding="utf-8") if path.exists() else ""
     for number, line in enumerate(text.splitlines(), 1):
-        name, _, reason = line.partition("#")
-        if not name.strip():
+        entry, _, reason = line.partition("#")
+        if not entry.strip():
             continue
-        ignored[name.strip().upper()] = number
-        if not reason.strip():
-            errors.append(f"::error file={path},line={number}::say why {name.strip()} is safe to ignore: `{name.strip()}  # reason`")
+        name, _, expiry = entry.strip().partition(" ")
+        ignored[name.upper()] = number
+        problems = [expiry_problem(name, expiry.strip().removeprefix("exp:"), today),
+                    None if reason.strip() else f"say after a # why {name} is safe to ignore"]
+        errors += [f"::error file={path},line={number}::{message}" for message in problems if message]
     return ignored, errors
 
 
@@ -82,7 +102,7 @@ def audit_file(audit, name, ignored, run):
     return messages, used
 
 
-def main(argv=None, env=None, run=subprocess.run):
+def main(argv=None, env=None, run=subprocess.run, today=None):
     """Audit them all, annotating each problem; 1 when there is any, or there is nothing to audit."""
     argv = sys.argv[1:] if argv is None else argv
     env = os.environ if env is None else env
@@ -90,7 +110,7 @@ def main(argv=None, env=None, run=subprocess.run):
     if not files:
         print("::error::no requirements files to audit")
         return 1
-    ignored, errors = read_ignored(Path(IGNORE_FILE))
+    ignored, errors = read_ignored(Path(IGNORE_FILE), today or datetime.datetime.now(datetime.UTC).date())
     unused = set(ignored)
     for name in files:
         print(f"::group::{name}", flush=True)

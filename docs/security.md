@@ -18,10 +18,11 @@
   scan. It reads `.gitleaks.toml` for allowlists.
 - **pip-audit:** checks the listed hash-locked files, and says which version fixes each
   vulnerability. One that has no fix yet, and that the code can't reach, can be accepted in
-  `.pip-audit-ignore` at the root of the repo, one to a line with the reason, such as
-  `CVE-2026-1234  # only affects the TIFF reader, which nothing here calls`. The check fails again
-  once a fixed version is out, and when no file has the vulnerability any more, so an accepted
-  one can't be forgotten. `gate-guard` reports each line added.
+  `.pip-audit-ignore` at the root of the repo, one to a line with the last day to accept it, at most
+  90 days ahead, and the reason, such as
+  `CVE-2026-1234 exp:2027-03-01  # only affects the TIFF reader, which nothing here calls`. The
+  check fails again after that day, once a fixed version is out, and when no file has the
+  vulnerability any more. `gate-guard` reports each line added, and each date moved.
 - **tracked-files:** fails if git tracks a file that could hold a credential: `.env` files,
   private keys and certificates. It complements gitleaks, which reads contents and so can miss a
   binary file such as a database an app keeps a token in. `tracked-files-patterns` adds patterns
