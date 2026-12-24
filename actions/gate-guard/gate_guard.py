@@ -335,7 +335,7 @@ CONFIGS = (".clang-tidy", ".clang-format", ".eslintrc*", "eslint.config.*", "*py
            ".shellcheckrc", ".yamllint*", ".markdownlint*", ".rumdl.toml", "PSScriptAnalyzerSettings.psd1", "zizmor.yml",
            ".pre-commit-config.yaml", "mypy.ini", "pyrightconfig.json")
 IGNORE_LISTS = (".clang-format-ignore", ".clang-tidy-ignore", ".eslintignore", ".gitleaks.toml", ".gitleaksignore",
-                ".trivyignore*")
+                ".pip-audit-ignore", ".trivyignore*")
 
 
 def meaning(text):

@@ -16,7 +16,12 @@
   secret that was committed and later deleted is still caught, as is anything a newer rule
   recognises. A push it can't place, such as a new branch or a force push, also gets the full
   scan. It reads `.gitleaks.toml` for allowlists.
-- **pip-audit:** checks the listed hash-locked files.
+- **pip-audit:** checks the listed hash-locked files, and says which version fixes each
+  vulnerability. One that has no fix yet, and that the code can't reach, can be accepted in
+  `.pip-audit-ignore` at the root of the repo, one to a line with the reason, such as
+  `CVE-2026-1234  # only affects the TIFF reader, which nothing here calls`. The check fails again
+  once a fixed version is out, and when no file has the vulnerability any more, so an accepted
+  one can't be forgotten. `gate-guard` reports each line added.
 - **tracked-files:** fails if git tracks a file that could hold a credential: `.env` files,
   private keys and certificates. It complements gitleaks, which reads contents and so can miss a
   binary file such as a database an app keeps a token in. `tracked-files-patterns` adds patterns

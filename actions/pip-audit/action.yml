@@ -1,7 +1,7 @@
 name: pip-audit
 description: >-
-  Audits hash-locked requirements files for known vulnerabilities, each by itself. Needs setup-tools
-  first. See audit_locks.py.
+  Audits hash-locked requirements files for known vulnerabilities, each by itself. The repo's
+  .pip-audit-ignore accepts one that has no fix yet. Needs setup-tools first. See audit_locks.py.
 
 inputs:
   files:
