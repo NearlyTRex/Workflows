@@ -2,7 +2,7 @@
 
 Usage: gate_guard.py --base REF [--allowed]
 
-Compares the working tree with REF and reports:
+Compares the working tree, new files included, with REF and reports:
     - pytest-testrex settings: a raised baseline or limit, a rule, source or suite dropped, a
       check turned off, a longer list of exceptions, a dependency the layers used to forbid
     - ruff rules dropped or ignored, and coverage exclusions added, in pyproject.toml or ruff.toml
@@ -24,8 +24,10 @@ import fnmatch
 import io
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 import tokenize
 import tomllib
 import typing
@@ -52,9 +54,11 @@ class Finding(typing.NamedTuple):
     message: str
 
 
-def git(*args):
-    """git's output for args, as text."""
-    return subprocess.run(["git", *args], capture_output=True, check=True).stdout.decode(errors="replace")
+def git(*args, stdin="", index=None):
+    """git's output for args, as text, using another index when given one."""
+    env = os.environ | ({"GIT_INDEX_FILE": index} if index else {})
+    result = subprocess.run(["git", *args], input=os.fsencode(stdin), env=env, capture_output=True, check=True)
+    return result.stdout.decode(errors="replace")
 
 
 def working_text(path):
@@ -62,9 +66,25 @@ def working_text(path):
     return Path(path).read_text(encoding="utf-8", errors="replace") if Path(path).is_file() else None
 
 
+def raw_diff(base):
+    """git's list of what differs between base and the working tree, files not yet added included.
+
+    They are marked as added in a copy of the index, so that git pairs one with the file it was renamed from.
+    """
+    # A nested repository is listed as a directory, and is no file of this one
+    new = [path for path in git("ls-files", "--others", "--exclude-standard", "-z").split("\0") if path and not path.endswith("/")]
+    with tempfile.TemporaryDirectory() as scratch:
+        index = os.path.join(scratch, "index")
+        shutil.copyfile(git("rev-parse", "--git-path", "index").rstrip("\n"), index)
+        if new:
+            git("--literal-pathspecs", "add", "--intent-to-add", "--pathspec-from-file=-", "--pathspec-file-nul",
+                stdin="\0".join(new), index=index)
+        return git("diff", "--raw", "--no-abbrev", "--no-ext-diff", "--relative", "-M", "-z", base, index=index)
+
+
 def changes_since(base):
     """Every file that differs between base and the working tree; a renamed one is one change."""
-    fields = iter(git("diff", "--raw", "--no-abbrev", "--no-ext-diff", "--relative", "-M", "-z", base).split("\0"))
+    fields = iter(raw_diff(base).split("\0"))
     found = []
     for entry in filter(None, fields):
         old_mode, new_mode, old_blob, _, status = entry.lstrip(":").split(" ")

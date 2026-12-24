@@ -64,6 +64,32 @@ def test_an_allowed_change_is_reported_and_passes(repo, capsys, monkeypatch, how
     assert "new.sh:1: new suppression" in out and "allowed to do" in out
 
 
+def test_files_not_yet_added_count_and_stay_unstaged(repo):
+    before = git(repo, "status", "--porcelain")
+    (repo / ".gitignore").write_text("ignored.py\n")
+    (repo / "ignored.py").write_text("")
+    (repo / "a [new] one.py").write_text("x = 1\n")
+    git(repo, "init", "-q", "nested")
+
+    changes = {change.path: (change.old, change.new) for change in guard.changes_since("base")}
+
+    assert changes["a [new] one.py"] == (None, "x = 1\n")
+    assert changes[".gitignore"] == (None, "ignored.py\n")
+    assert not {"ignored.py", "nested/"} & changes.keys()
+    assert set(git(repo, "status", "--porcelain").splitlines()) - set(before.splitlines()) == {
+        "?? .gitignore", '?? "a [new] one.py"', "?? nested/"}
+
+
+def test_a_file_moved_without_git_is_one_change(repo):
+    text = (repo / "old name.py").read_text()
+    (repo / "old name.py").rename(repo / "moved.py")
+
+    changes = {change.path: (change.old, change.new) for change in guard.changes_since("base")}
+
+    assert changes["moved.py"] == (text, text)
+    assert "old name.py" not in changes
+
+
 def test_only_changes_since_the_branch_left_its_base_count(repo, capsys):
     git(repo, "checkout", "-qb", "feature")
     git(repo, "checkout", "-q", "-b", "trunk", "base")
