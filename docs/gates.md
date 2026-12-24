@@ -79,7 +79,8 @@ jobs:
       contents: read
 ```
 
-It runs before a push too, with Python alone, from the repo to check:
+It runs before a push too, with Python alone, from the repo to check. It reads the files as they
+are now, committed or not, new ones included:
 
 ```bash
 python3 ~/Repositories/Workflows/actions/gate-guard/gate_guard.py --base origin/main
