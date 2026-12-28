@@ -249,9 +249,12 @@ jobs:
       test-command: ci-phase Test ctest --test-dir build --output-on-failure
 
   # The fixture built for macOS 11 on a newer runner, by the deployment target
-  # alone, with CMake from Kitware's universal archive.
+  # alone, with CMake from Kitware's universal archive. Optional below, as GitHub
+  # is often short of macOS runners. self-release.yml has its own copy: a job
+  # without a runner here would leave its whole call to this file without a pass.
   cpp-macos-floor:
     name: C++ (macOS and iOS)
+    if: github.workflow != 'Self Release'
     uses: $/.github/workflows/cpp-build.yml
     permissions:
       contents: read
@@ -478,3 +481,4 @@ jobs:
     with:
       needs: ${{ toJSON(needs) }}
       workflow-file: self-ci.yml
+      optional: cpp-macos-floor

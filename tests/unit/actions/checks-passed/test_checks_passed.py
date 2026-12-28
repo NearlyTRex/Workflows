@@ -50,6 +50,15 @@ def test_every_job_of_the_real_workflows_is_found():
     assert {"tests", "lint", "windows-test", "release-dry-run", "passed"} <= set(jobs)
 
 
+def test_a_release_runs_the_same_macos_job_as_ci():
+    def inputs(workflow, job):
+        block = checks_passed.workflow_jobs((ROOT / ".github/workflows" / workflow).read_text())[job]
+        lines = block.split("    with:\n")[1].splitlines()
+        return [line for line in lines if line.startswith("      ")]
+
+    assert inputs("self-ci.yml", "cpp-macos-floor") == inputs("self-release.yml", "check-macos")
+
+
 def test_passed_and_skipped_jobs_pass():
     jobs = checks_passed.workflow_jobs(WORKFLOW)
     assert checks_passed.problems(results(tests="success", lint="skipped"), jobs) == []

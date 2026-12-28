@@ -31,9 +31,43 @@ jobs:
       attestations: write
       pages: write
 
+  # self-ci.yml's macOS job, which it leaves out of this run
+  check-macos:
+    name: Check macOS
+    needs: pending
+    if: needs.pending.outputs.pending == 'true'
+    uses: $/.github/workflows/cpp-build.yml
+    permissions:
+      contents: read
+    with:
+      runs-on: macos-15
+      macos-deployment-target: "11.0"
+      cmake-version: 3.28.3
+      ios-sdk: iphoneos
+      ios-deployment-target: "15.0"
+      build-command: |
+        test "$(cmake --version | head -n 1)" = "cmake version 3.28.3"
+        ci-phase Configure cmake -S tests/fixtures/cpp-app -B build
+        ci-phase Build cmake --build build
+        ci-phase "Configure iOS" cmake -S tests/fixtures/ios-app -B build-ios -G Ninja \
+          -DCMAKE_TOOLCHAIN_FILE="$IOS_TOOLCHAIN_FILE"
+        ci-phase "Build iOS" cmake --build build-ios
+        mkdir -p build-ios/Payload && cp -R build-ios/Fixture.app build-ios/Payload/
+        (cd build-ios && zip -qry Fixture.ipa Payload)
+      test-command: ci-phase Test ctest --test-dir build --output-on-failure
+      os-floors: macos:11.0 ios:15.0
+      os-floor-paths: |
+        build/fixture_test
+        build-ios/Fixture.ipa
+
+  # Abandoned is GitHub's result for a job it found no runner for. A macOS job
+  # that ran and failed still stops the release.
   release:
     name: Release
-    needs: check
+    needs: [check, check-macos]
+    if: >-
+      !cancelled() && needs.check.result == 'success' &&
+      (needs.check-macos.result == 'success' || needs.check-macos.result == 'abandoned')
     uses: $/.github/workflows/release.yml
     permissions:
       contents: write
