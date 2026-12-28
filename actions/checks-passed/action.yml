@@ -11,6 +11,10 @@ inputs:
     description: The workflow's file name, when another workflow may call it; otherwise found from the run
     required: false
     default: ""
+  optional:
+    description: Space-separated jobs that may go without a runner; one that ran and failed still fails this
+    required: false
+    default: ""
 
 runs:
   using: composite
@@ -21,4 +25,5 @@ runs:
         NEEDS: ${{ inputs.needs }}
         WORKFLOW_FILE: ${{ inputs.workflow-file }}
         WORKFLOW_REF: ${{ github.workflow_ref }}
+        OPTIONAL: ${{ inputs.optional }}
       run: python3 "$SCRIPT"

@@ -6,7 +6,7 @@ counts.
 
 | Workflow | Inputs (defaults) | Caller grants |
 |---|---|---|
-| `checks-passed.yml` | `runs-on` (ubuntu-latest), `needs`, `workflow-file` (the running one) | `contents: read` |
+| `checks-passed.yml` | `runs-on` (ubuntu-latest), `needs`, `workflow-file` (the running one), `optional` | `contents: read` |
 | `gate-guard.yml` | `runs-on` (ubuntu-latest), `label` (gate-change) | `contents: read` |
 
 ## `checks-passed`
@@ -36,6 +36,10 @@ job differently in each workflow, since a ruleset knows checks by that name alon
   outside a pull request.
 - **`workflow-file`:** names the file when the workflow is also called by another one, since the
   run then belongs to the caller.
+- **`optional`:** jobs that may go without a runner, separated by spaces. GitHub gives up on a job
+  after about 15 minutes when it is short of runners, as it often is of macOS ones; for these jobs
+  that is a warning. One that ran and failed still fails the check. Don't name a matrix: its legs
+  share one result, so a leg without a runner could hide another's failure.
 
 `init_repo.py --settings` makes these checks required (see [Repo settings](setup.md#repo-settings)).
 
