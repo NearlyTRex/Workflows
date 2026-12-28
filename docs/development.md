@@ -88,7 +88,8 @@ fixture's builds, so a change here is tested by the same workflows callers use, 
 The C++ fixture's builds are also attested for real, except on pull requests from forks, which can't
 sign. The library releases itself from `VERSION` through `self-prepare-release.yml` and
 `self-release.yml`, which runs all of `self-ci.yml` before it publishes: every repo pinned here is
-offered the release.
+offered the release. Only the macOS job may go without a runner, in CI and in a release; if it did,
+use **Re-run failed jobs** to test macOS once GitHub has one.
 
 ### Canary runs before a release
 
