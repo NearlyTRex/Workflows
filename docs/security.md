@@ -15,7 +15,9 @@
   them was scanned when it landed. Scheduled and manual runs scan the whole history, so a
   secret that was committed and later deleted is still caught, as is anything a newer rule
   recognises. A push it can't place, such as a new branch or a force push, also gets the full
-  scan. It reads `.gitleaks.toml` for allowlists.
+  scan. The log gives each finding's file, line, commit and fingerprint, and nothing from the
+  line itself. It reads `.gitleaks.toml` for allowlists, and `.gitleaksignore` for the
+  fingerprints of single findings to accept.
 - **pip-audit:** checks the listed hash-locked files, and says which version fixes each
   vulnerability. One that has no fix yet, and that the code can't reach, can be accepted in
   `.pip-audit-ignore` at the root of the repo, one to a line with the last day to accept it, at most

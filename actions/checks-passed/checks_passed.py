@@ -9,6 +9,9 @@ Reads NEEDS, the caller's toJSON(needs), and WORKFLOW_FILE, or without one WORKF
 (github.workflow_ref), which names the workflow file, from the environment. A job skipped by
 its own condition is fine: when it was skipped because a job before it failed, that job is
 in NEEDS too.
+
+OPTIONAL names jobs, separated by spaces, that may go without a runner: "abandoned" is then a
+warning. Any other result still counts, so an optional job that ran and failed fails this.
 """
 
 import json
@@ -48,9 +51,18 @@ def workflow_path(workflow_file, workflow_ref):
     return Path(workflow_ref.split("@")[0].split("/", 2)[-1])
 
 
-def problems(needs, jobs):
+def without_runner(needs, optional):
+    """The optional jobs GitHub found no runner for."""
+    return [job for job, need in needs.items() if job in optional and need["result"] == "abandoned"]
+
+
+def problems(needs, jobs, optional=()):
     """What keeps the workflow from having passed, one line each."""
-    found = [f"{job}: {need['result']}{MEANING.get(need['result'], '')}" for job, need in needs.items() if need["result"] not in PASSING]
+    excused = without_runner(needs, optional)
+    found = [f"{job}: {need['result']}{MEANING.get(need['result'], '')}" for job, need in needs.items()
+             if need["result"] not in PASSING and job not in excused]
+    found += [f"{job}: optional, but not in this job's needs; fix the name or remove it"
+              for job in optional if job not in needs]
     own = {job for job, block in jobs.items() if CALLS_THIS.search(block)}
     found += [f"{job}: not in this job's needs, so it could fail unnoticed; add it"
               for job in jobs if job not in own and job not in needs]
@@ -64,12 +76,19 @@ def main(env=None):
     env = os.environ if env is None else env
     needs = json.loads(env["NEEDS"])
     path = workflow_path(env.get("WORKFLOW_FILE", ""), env.get("WORKFLOW_REF", ""))
-    found = problems(needs, workflow_jobs(path.read_text(encoding="utf-8")))
+    optional = env.get("OPTIONAL", "").split()
+    excused = without_runner(needs, optional)
+    for job in excused:
+        print(f"::warning file={path}::{job}: not checked{MEANING['abandoned']}")
+    found = problems(needs, workflow_jobs(path.read_text(encoding="utf-8")), optional)
     for problem in found:
         print(f"::error file={path}::{problem}")
     if found:
         return 1
-    print(f"All {len(needs)} jobs of {path} passed")
+    if excused:
+        print(f"{len(needs) - len(excused)} of {len(needs)} jobs of {path} passed; no runner for {', '.join(excused)}")
+    else:
+        print(f"All {len(needs)} jobs of {path} passed")
     return 0
 
 

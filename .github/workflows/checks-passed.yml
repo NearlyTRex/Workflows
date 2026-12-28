@@ -19,6 +19,12 @@ on:
         description: The workflow's file name, when another workflow may call it; otherwise found from the run
         type: string
         default: ""
+      optional:
+        description: >-
+          Space-separated jobs that may go without a runner, such as macOS ones when GitHub is
+          short of them; one that ran and failed still fails this
+        type: string
+        default: ""
 
 permissions: {}
 
@@ -37,3 +43,4 @@ jobs:
         with:
           needs: ${{ inputs.needs }}
           workflow-file: ${{ inputs.workflow-file }}
+          optional: ${{ inputs.optional }}

@@ -89,3 +89,31 @@ def test_a_workflow_file_given_wins_over_the_runs(tmp_path, monkeypatch, capsys)
 def test_a_job_no_runner_took_says_to_run_it_again():
     assert checks_passed.problems({"mac": {"result": "abandoned"}}, {}) == [
         "mac: abandoned (GitHub found no runner for it, so nothing ran: use Re-run failed jobs)"]
+
+
+def test_an_optional_job_no_runner_took_is_a_warning(tmp_path, monkeypatch, capsys):
+    status = run_main(tmp_path, monkeypatch, WORKFLOW, results(tests="success", lint="abandoned"),
+                      WORKFLOW_FILE="ci.yml", OPTIONAL="lint")
+    out = capsys.readouterr().out
+    assert status == 0
+    assert "::warning file=.github/workflows/ci.yml::lint: not checked (GitHub found no runner" in out
+    assert "1 of 2 jobs of .github/workflows/ci.yml passed; no runner for lint" in out
+    assert "::error" not in out
+
+
+@pytest.mark.parametrize("result", ["failure", "cancelled"])
+def test_an_optional_job_with_any_other_result_fails(result):
+    jobs = checks_passed.workflow_jobs(WORKFLOW)
+    assert checks_passed.problems(results(tests="success", lint=result), jobs, ["lint"]) == [f"lint: {result}"]
+
+
+def test_only_the_optional_jobs_may_go_without_a_runner():
+    jobs = checks_passed.workflow_jobs(WORKFLOW)
+    found, = checks_passed.problems(results(tests="abandoned", lint="abandoned"), jobs, ["lint"])
+    assert found.startswith("tests: abandoned")
+
+
+def test_an_optional_job_that_does_not_exist_fails():
+    jobs = checks_passed.workflow_jobs(WORKFLOW)
+    assert checks_passed.problems(results(tests="success", lint="success"), jobs, ["lnt"]) == [
+        "lnt: optional, but not in this job's needs; fix the name or remove it"]
