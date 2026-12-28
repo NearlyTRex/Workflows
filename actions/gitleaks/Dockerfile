@@ -4,5 +4,5 @@ FROM zricethezav/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c
 USER root
 RUN git config --system --add safe.directory '*'
 
-COPY entrypoint.sh /entrypoint.sh
+COPY entrypoint.sh findings.tmpl /
 ENTRYPOINT ["/entrypoint.sh"]

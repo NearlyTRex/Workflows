@@ -1,6 +1,7 @@
 """entrypoint.sh, with a fake gitleaks on PATH that prints its arguments and exits with FAKE_STATUS."""
 
 import os
+import re
 import subprocess
 
 import pytest
@@ -8,6 +9,8 @@ import pytest
 from script_helpers import ROOT
 
 SCRIPT = ROOT / "actions" / "gitleaks" / "entrypoint.sh"
+COMMAND = ["git", "--redact", "--no-banner", "--exit-code", "1", "--report-format", "template",
+           "--report-template", "/findings.tmpl", "--report-path", "-"]
 
 # The script and the fake gitleaks are shell scripts
 pytestmark = [pytest.mark.integration, pytest.mark.requires_binary("sh")]
@@ -26,15 +29,14 @@ def test_without_a_range_the_whole_history_is_scanned(tmp_path):
     result = run(tmp_path)
 
     assert result.returncode == 0
-    assert result.stdout.splitlines() == ["git", "--redact", "--no-banner", "--exit-code", "1", "."]
+    assert result.stdout.splitlines() == [*COMMAND, "."]
 
 
 def test_a_range_limits_the_scan_to_its_commits(tmp_path):
     result = run(tmp_path, "abc123..def456")
 
     assert result.returncode == 0
-    assert result.stdout.splitlines() == [
-        "git", "--redact", "--no-banner", "--exit-code", "1", "--log-opts=abc123..def456", "."]
+    assert result.stdout.splitlines() == [*COMMAND, "--log-opts=abc123..def456", "."]
 
 
 def test_an_empty_range_scans_the_whole_history(tmp_path):
@@ -42,6 +44,12 @@ def test_an_empty_range_scans_the_whole_history(tmp_path):
 
     assert result.stdout.splitlines()[-1] == "."
     assert not any(line.startswith("--log-opts") for line in result.stdout.splitlines())
+
+
+def test_the_log_shows_where_a_finding_is_and_nothing_from_its_line():
+    template = (SCRIPT.parent / "findings.tmpl").read_text()
+
+    assert set(re.findall(r"\.\w+", template)) == {".RuleID", ".File", ".StartLine", ".Commit", ".Fingerprint"}
 
 
 @pytest.mark.parametrize("args", [(), ("a..b",)])
