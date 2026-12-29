@@ -1,8 +1,8 @@
 # Switch homebrew
 
 [`cpp-build`](../cpp.md#cpp-build)'s `devkitpro: switch` runs the job in devkitPro's own
-[devkitA64 image](https://hub.docker.com/r/devkitpro/devkita64), pinned by digest in
-`cpp-build.yml`. It holds devkitA64, libnx, the Switch portlibs (SDL2, curl, freetype, glfw and
+[devkitA64 image](https://hub.docker.com/r/devkitpro/devkita64), pinned by
+digest. It holds devkitA64, libnx, the Switch portlibs (SDL2, curl, freetype, glfw and
 more) and the Switch tools, with `DEVKITPRO` set to `/opt/devkitpro` and its tools on `PATH`:
 `elf2nro`, `nacptool`, `build_romfs`, `elf2nso`, `build_pfs0`, `npdmtool` and `nxlink`. It can't
 be given with `container`, and any other platform name fails the job rather than building on the
@@ -33,8 +33,7 @@ with:
   config instead. Both are devkitPro's, documented in its
   [CMake files](https://github.com/devkitPro/pacman-packages/tree/master/cmake/switch).
 - **ccache:** works inside the image as on a runner: the image is Debian, and runs as root.
-- **Image updates:** Dependabot can't see an image named inside a workflow expression, so
-  `self-tool-versions.yml` checks Docker Hub every week and fails, with the tag and digest to move
-  to, when devkitPro has published a newer dated image.
+- **Image updates:** `self-tool-versions.yml` checks Docker Hub every week, and opens a pull request
+  when devkitPro has published a newer dated image.
 
 What goes in an NRO is the caller's: the image brings the SDK and nothing else.

@@ -1,7 +1,7 @@
 # Classic Mac homebrew
 
 [`cpp-build`](../cpp.md#cpp-build)'s `classic-mac: true` runs the job in
-[Retro68](https://github.com/autc04/Retro68)'s own image, pinned by digest in `cpp-build.yml`: GCC
+[Retro68](https://github.com/autc04/Retro68)'s own image, pinned by digest: GCC
 and a C and C++ library for the Macs before Mac OS X, with Retro68's resource compiler, `Rez`, and
 its disk image tools on `PATH`. One job can build for all three targets, each with a toolchain file
 of its own:
@@ -45,6 +45,6 @@ with:
   Ninja, and `cmake-version` a newer CMake.
 - **Not with** `container`, `devkitpro` or `linux-image`, which pick the job's image too.
 - **Image updates:** Retro68 publishes only a `latest` tag, so `self-tool-versions.yml` checks it
-  every week and fails, with the digest to move to, once a newer build is 7 days old.
+  every week, and opens a pull request once a newer build is 7 days old.
 
 What goes in an application is the caller's: the image brings the SDK and nothing else.

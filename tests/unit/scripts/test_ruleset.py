@@ -25,7 +25,7 @@ def repo(tmp_path):
 
 def test_the_library_offers_its_own_checks():
     assert ruleset.required_checks(ROOT, LIBRARY) == (
-        ["CI Passed / Result", "Gate Guard / Guard", "Security Passed / Result"], [])
+        ["CI Passed / Result", "Gate Guard / Guard", "Security Passed / Result"], ["self-tool-versions.yml"])
 
 
 def test_a_required_job_without_a_name_goes_by_its_id(repo):

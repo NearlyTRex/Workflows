@@ -5,7 +5,9 @@ description: >-
 
 inputs:
   inno-setup-version:
-    required: true
+    description: Empty is the version pinned in actions/shared/tool-versions.json
+    required: false
+    default: ""
   script:
     description: The .iss file to compile
     required: true

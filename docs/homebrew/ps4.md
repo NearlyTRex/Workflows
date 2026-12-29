@@ -49,7 +49,7 @@ with:
   configures, and the package is validated with `PkgTool.Core pkg_validate` once built. `ALL`
   builds it with the default target.
 - **Release updates:** Dependabot can't see the release `actions/openorbis` pins, so
-  `self-tool-versions.yml` checks GitHub every week and fails when OpenOrbis has published a newer
-  one, which is then added to the action's `RELEASES` with its sha256.
+  `self-tool-versions.yml` checks GitHub every week, and opens a pull request that adds a newer one
+  with its sha256, beside those already there.
 
 What goes in a package is the caller's: the action brings the SDK and nothing else.

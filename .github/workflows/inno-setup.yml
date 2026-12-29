@@ -36,9 +36,9 @@ on:
         type: string
         default: ""
       inno-setup-version:
-        description: Chocolatey innosetup package version
+        description: Chocolatey innosetup package version; empty is the one pinned in actions/shared/tool-versions.json
         type: string
-        default: "6.7.1"
+        default: ""
 
 permissions: {}
 

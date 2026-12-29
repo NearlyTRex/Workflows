@@ -18,7 +18,7 @@ LLVM_ON_PATH=true  on Linux, also put /usr/lib/llvm-N/bin first on PATH for late
                    unversioned clang, clang-tidy and lld are release N's.
 """
 
-import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -28,8 +28,19 @@ import sys
 import tarfile
 import tempfile
 import urllib.error
-import urllib.request
 from pathlib import Path
+
+
+def load_downloads():
+    """The shared download.py, which tries again after a temporary failure."""
+    spec = importlib.util.spec_from_file_location("download", Path(__file__).parents[1] / "shared" / "download.py")
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+downloads = load_downloads()
 
 REPOSITORY = "https://apt.llvm.org"
 KEY_URL = f"{REPOSITORY}/llvm-snapshot.gpg.key"
@@ -59,23 +70,6 @@ def codename(os_release):
 def sources_line(release, version):
     """The apt source for one LLVM release on one distribution release, signed by LLVM's key."""
     return f"deb [signed-by={KEYRING}] {REPOSITORY}/{release}/ llvm-toolchain-{release}-{version} main\n"
-
-
-def fetch(url, headers=None):
-    """The body at url, waiting up to five minutes for it."""
-    request = urllib.request.Request(url, headers=headers or {})
-    with urllib.request.urlopen(request, timeout=300) as response:
-        return response.read()
-
-
-def save(url, path):
-    """Write the body at url to path a piece at a time, for an archive too big to hold; its sha256."""
-    digest = hashlib.sha256()
-    with urllib.request.urlopen(url, timeout=300) as response, open(path, "wb") as out:
-        while piece := response.read(1 << 20):
-            digest.update(piece)
-            out.write(piece)
-    return digest.hexdigest()
 
 
 def point_releases(refs, version):
@@ -171,7 +165,7 @@ def install_windows(env, version, download, saver):
     return 0
 
 
-def main(env=None, run=subprocess.run, download=fetch, os_release=Path("/etc/os-release"), saver=save):
+def main(env=None, run=subprocess.run, download=downloads.fetch, os_release=Path("/etc/os-release"), saver=downloads.save):
     """Install release LLVM_VERSION for the runner; 1 when the version, release or runner won't do."""
     env = os.environ if env is None else env
     version = env.get("LLVM_VERSION", "").strip()

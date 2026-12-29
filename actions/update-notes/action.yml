@@ -1,0 +1,32 @@
+name: Update notes
+description: >-
+  Writes the description of a scheduled-update pull request: the notes the command left, how the
+  trial of the changes went, and how the pull request works. Outputs body. See update_notes.py.
+
+inputs:
+  notes:
+    description: The command's notes, Markdown, by default notes.md in the runner's temp directory. May be missing
+    required: false
+    default: ""
+  trial:
+    description: The result of the job that tried the changes; empty or skipped when there was none
+    required: false
+    default: ""
+
+outputs:
+  body:
+    description: The description, Markdown
+    value: ${{ steps.notes.outputs.body }}
+
+runs:
+  using: composite
+  steps:
+    - id: notes
+      shell: bash
+      env:
+        SCRIPT: ${{ github.action_path }}/update_notes.py
+        NOTES: ${{ inputs.notes }}
+        TRIAL: ${{ inputs.trial }}
+        WORKFLOW: ${{ github.workflow }}
+        RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      run: python3 "$SCRIPT"

@@ -15,7 +15,8 @@ RULESET_NAME = "Protect main"
 RULESET_PURPOSE = "pull requests required for the default branch, which can't be force-pushed or deleted"
 # The library's workflows made to be required, and the name of the job each runs
 REQUIRABLE = {"checks-passed": "Result", "gate-guard": "Guard"}
-# Those that open pull requests with the workflow token, on which GitHub runs no checks
+# Those that open pull requests with the workflow token, whose checks GitHub holds until someone
+# approves them: required, they would need that before each merge
 UNCHECKED = ("scheduled-update", "license-year")
 # GitHub Actions' app: a required check counts only when it reports it, not any other token
 ACTIONS_APP = 15368
@@ -34,7 +35,7 @@ def called_workflows(text, library):
 
 def required_checks(target, library):
     """The checks target's workflows offer to be required, and the workflow files whose pull
-    requests would never get them."""
+    requests would have to have them approved each time."""
     checks, unchecked = [], []
     for file, text in workflow_texts(target).items():
         for job, block in checks_passed.workflow_jobs(text).items():
@@ -87,8 +88,8 @@ def checks_to_require(target, library):
     if not checks:
         print("Requiring no checks: no workflow calls checks-passed or gate-guard")
     elif unchecked:
-        print(f"Requiring no checks: GitHub runs none on the pull requests {', '.join(unchecked)} opens, "
-              "so they could never merge")
+        print(f"Requiring no checks: GitHub holds those of the pull requests {', '.join(unchecked)} opens, "
+              "so each would need its checks approved before it could merge")
         return []
     else:
         print(f"Requiring checks: {', '.join(checks)}")

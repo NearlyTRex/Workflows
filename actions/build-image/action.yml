@@ -1,0 +1,32 @@
+name: Build image
+description: >-
+  Looks up the pinned image cpp-build's devkitpro, linux-image or classic-mac input names, before
+  the job that runs in it. Outputs image. See build_image.py.
+
+inputs:
+  container:
+    default: ""
+  devkitpro:
+    default: ""
+  linux-image:
+    default: ""
+  classic-mac:
+    default: "false"
+
+outputs:
+  image:
+    description: The image, pinned by digest
+    value: ${{ steps.image.outputs.image }}
+
+runs:
+  using: composite
+  steps:
+    - id: image
+      shell: bash
+      env:
+        SCRIPT: ${{ github.action_path }}/build_image.py
+        CONTAINER: ${{ inputs.container }}
+        DEVKITPRO_PLATFORM: ${{ inputs.devkitpro }}
+        LINUX_IMAGE: ${{ inputs.linux-image }}
+        CLASSIC_MAC: ${{ inputs.classic-mac }}
+      run: python3 "$SCRIPT"

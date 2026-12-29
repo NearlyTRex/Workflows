@@ -111,50 +111,6 @@ def test_a_release_without_a_code_name_fails(tmp_path, monkeypatch, capsys, os_r
     assert "names no release" in capsys.readouterr().out
 
 
-def test_fetch_reads_the_whole_response(monkeypatch):
-    class Response:
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *args):
-            return False
-
-        def read(self):
-            return b"key"
-
-    opened = []
-
-    def urlopen(request, timeout):
-        opened.append((request.full_url, dict(request.header_items()), timeout))
-        return Response()
-
-    monkeypatch.setattr(install_llvm.urllib.request, "urlopen", urlopen)
-    assert install_llvm.fetch("https://example.test/key") == b"key"
-    assert install_llvm.fetch("https://example.test/api", {"Accept": "json"}) == b"key"
-    assert opened == [("https://example.test/key", {}, 300), ("https://example.test/api", {"Accept": "json"}, 300)]
-
-
-def test_save_writes_the_body_in_pieces_and_gives_its_sha256(monkeypatch, tmp_path):
-    class Response:
-        def __init__(self):
-            self.pieces = [b"abc", b"def", b""]
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *args):
-            return False
-
-        def read(self, size):
-            assert size == 1 << 20
-            return self.pieces.pop(0)
-
-    monkeypatch.setattr(install_llvm.urllib.request, "urlopen", lambda url, timeout: Response())
-    out = tmp_path / "archive"
-    assert install_llvm.save("https://example.test/archive", out) == hashlib.sha256(b"abcdef").hexdigest()
-    assert out.read_bytes() == b"abcdef"
-
-
 # Windows: LLVM's tags and releases as GitHub's API lists them, and the archive they point at.
 
 REFS_URL = "https://api.github.com/repos/llvm/llvm-project/git/matching-refs/tags/llvmorg-23."

@@ -9,13 +9,25 @@ CMAKE_VERSION=X.Y.Z  download that release's archive for this machine, check it 
 """
 
 import hashlib
+import importlib.util
 import os
 import platform
 import re
 import sys
 import tarfile
-import urllib.request
 from pathlib import Path
+
+
+def load_downloads():
+    """The shared download.py, which tries again after a temporary failure."""
+    spec = importlib.util.spec_from_file_location("download", Path(__file__).parents[1] / "shared" / "download.py")
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+downloads = load_downloads()
 
 RELEASES = "https://github.com/Kitware/CMake/releases/download"
 LINUX_MACHINES = {"x86_64": "x86_64", "amd64": "x86_64", "aarch64": "aarch64", "arm64": "aarch64"}
@@ -39,13 +51,7 @@ def expected_digest(listing, name):
     raise ValueError(f"the release's SHA-256 list has no {name}")
 
 
-def fetch(url):
-    """The body at url, waiting up to five minutes for it."""
-    with urllib.request.urlopen(url, timeout=300) as response:
-        return response.read()
-
-
-def main(env=None, download=fetch, system=None, machine=None):
+def main(env=None, download=downloads.fetch, system=None, machine=None):
     """Download, check, unpack and put CMake on PATH; 1 when the version or machine won't do."""
     env = os.environ if env is None else env
     version = env.get("CMAKE_VERSION", "").strip()

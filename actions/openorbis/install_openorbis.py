@@ -3,7 +3,7 @@
 Reads OPENORBIS_VERSION, OPENORBIS_DIR and CMAKE_FILES from the environment and writes to
 $GITHUB_ENV, $GITHUB_PATH and $GITHUB_OUTPUT; for Linux runners.
 
-OPENORBIS_VERSION=V  download release V, check it against the sha256 pinned in RELEASES, and
+OPENORBIS_VERSION=V  download release V, check it against its sha256 in tool-versions.json, and
                      unpack it in OPENORBIS_DIR/V, fixing the header fix_mode_t describes. The
                      CMake files in CMAKE_FILES are copied beside it. Later steps get
                      OO_PS4_TOOLCHAIN, OPENORBIS_TOOLCHAIN_FILE and OPENORBIS_LLVM_VERSION, and
@@ -12,35 +12,37 @@ OPENORBIS_VERSION=V  download release V, check it against the sha256 pinned in R
                      The LLVM release the SDK was built with is the llvm-version output.
 """
 
-import hashlib
+import importlib.util
 import io
+import json
 import os
 import re
 import shutil
 import sys
 import tarfile
-import urllib.request
 from collections import namedtuple
 from pathlib import Path
 
-Release = namedtuple("Release", "url sha256 llvm")
-Download = namedtuple("Download", "url sha256")
 
-# A release added here needs the sha256 GitHub lists for its asset, and the LLVM
-# release its asset's name says it was built with.
-RELEASES = {
-    "0.5.4": Release(
-        "https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain/releases/download/v0.5.4/"
-        "toolchain-llvm-18.tar.gz",
-        "3c7cd5bb593ca74fa1c13fd59f3938dc0fc07985167f7275063019e63abe4526",
-        "18",
-    ),
-}
+def load_downloads():
+    """The shared download.py, which tries again after a temporary failure."""
+    spec = importlib.util.spec_from_file_location("download", Path(__file__).parents[1] / "shared" / "download.py")
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+downloads = load_downloads()
+
+Release = namedtuple("Release", "url sha256 llvm")
+
+PINS = Path(__file__).parents[1] / "shared" / "tool-versions.json"
 # PkgTool.Core is a .NET Core 3.0 program, which loads OpenSSL 1.0 or 1.1, and
 # Ubuntu has shipped only OpenSSL 3 since 22.04. This is 20.04's last libssl1.1,
 # unpacked for PkgTool alone. The archive serves no HTTPS; the sha256 is
 # focal-updates' own, as apt would check it.
-LIBSSL = Download(
+LIBSSL = downloads.Pinned(
     "http://archive.ubuntu.com/ubuntu/pool/main/o/openssl/libssl1.1_1.1.1f-1ubuntu2.24_amd64.deb",
     "7cf39d70a639017d1dd7c8d36daa2258063608688e449fddf40ffdd46f992a78",
 )
@@ -64,14 +66,8 @@ class InstallError(Exception):
 
 def download(url, path):
     """Save the body at url to path, waiting up to a minute for each read; its sha256."""
-    digest = hashlib.sha256()
     # archive.ubuntu.com refuses urllib's own Python-urllib user agent with a 403.
-    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    with urllib.request.urlopen(request, timeout=60) as response, open(path, "wb") as out:
-        while chunk := response.read(1 << 20):
-            digest.update(chunk)
-            out.write(chunk)
-    return digest.hexdigest()
+    return downloads.save(url, path, headers={"User-Agent": USER_AGENT}, timeout=60)
 
 
 def fetch_checked(pinned, path, fetch):
@@ -158,10 +154,11 @@ def main(env=None, fetch=download):
     """Install the release and export it; 1 when the version isn't pinned or a download won't do."""
     env = os.environ if env is None else env
     version = env.get("OPENORBIS_VERSION", "").strip().removeprefix("v")
-    release = RELEASES.get(version)
-    if release is None:
-        print(f"::error::OpenOrbis {version!r} isn't pinned here; pinned: {', '.join(RELEASES)}")
+    pins = json.loads(PINS.read_text(encoding="utf-8"))["openorbis"]
+    if version not in pins:
+        print(f"::error::OpenOrbis {version!r} isn't pinned here; pinned: {', '.join(pins)}")
         return 1
+    release = Release(**pins[version])
     root = Path(env["OPENORBIS_DIR"], version)
     # A self-hosted runner keeps its temp directory between jobs.
     shutil.rmtree(root, ignore_errors=True)

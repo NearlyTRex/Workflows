@@ -1,16 +1,18 @@
 """Install Inno Setup from Chocolatey, and compile an installer script with it.
 
-Reads INNO_VERSION, INSTALLER (the .iss script), VERSION and DEFINE, the preprocessor name the
+Reads INNO_VERSION (empty is the version in actions/shared/tool-versions.json), INSTALLER (the .iss script), VERSION and DEFINE, the preprocessor name the
 script reads the version from. The Chocolatey community feed sometimes rate-limits or times out,
 which says nothing about the installer being built, so the install gets a few tries.
 """
 
+import json
 import os
 import subprocess
 import sys
 import time
 from pathlib import Path
 
+PINS = Path(__file__).parents[1] / "shared" / "tool-versions.json"
 TRIES = 3
 WAIT = 30
 
@@ -30,8 +32,9 @@ def install(version, run, sleep):
 def main(env=None, run=subprocess.run, sleep=time.sleep):
     """Install and compile; 1, with an error annotation, when either fails."""
     env = os.environ if env is None else env
-    if not install(env["INNO_VERSION"], run, sleep):
-        print(f"::error::Could not install Inno Setup {env['INNO_VERSION']} from Chocolatey")
+    version = env.get("INNO_VERSION") or json.loads(PINS.read_text(encoding="utf-8"))["inno-setup"]
+    if not install(version, run, sleep):
+        print(f"::error::Could not install Inno Setup {version} from Chocolatey")
         return 1
     compilers = sorted(Path(env.get("ProgramFiles(x86)", r"C:\Program Files (x86)")).glob("Inno Setup */ISCC.exe"))
     if not compilers:
