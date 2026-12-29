@@ -1,0 +1,53 @@
+name: Publish Dependencies
+
+# Publishes the dependencies that cpp-build jobs in this run built and packed,
+# because their dependency-package had none yet. It is a job of its own so that
+# only it can write packages, never a build. Run it after the builds:
+#
+#   publish-dependencies:
+#     needs: build
+#     if: github.event_name == 'push'
+#
+# The package is private when it is first made; make it public once, on its
+# settings page, and every later build restores from it. See docs/cpp.md.
+on:
+  workflow_call:
+    inputs:
+      runs-on:
+        description: The runner label; a versioned one, such as ubuntu-24.04, keeps the job on one image
+        type: string
+        default: ubuntu-latest
+      package:
+        description: The builds' dependency-package
+        type: string
+        required: true
+
+permissions: {}
+
+jobs:
+  publish:
+    name: Publish
+    # As cpp-build packs only there: what any branch could publish, every build would use.
+    if: github.event_name != 'pull_request' && github.ref_name == github.event.repository.default_branch
+    runs-on: ${{ inputs.runs-on }}
+    timeout-minutes: 20
+    # Two runs that built the same dependencies publish them once.
+    concurrency:
+      group: publish-dependencies-${{ inputs.package }}
+      cancel-in-progress: false
+    permissions:
+      packages: write # to push the package
+    steps:
+      # None match when every build found its package.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: dependency-package-*
+          path: ${{ runner.temp }}/dependency-packages
+          merge-multiple: true
+
+      - uses: $/actions/dependency-package
+        with:
+          command: publish
+          package: ${{ inputs.package }}
+          directory: ${{ runner.temp }}/dependency-packages
+          token: ${{ github.token }}

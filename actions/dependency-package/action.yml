@@ -1,0 +1,62 @@
+name: Dependency package
+description: >-
+  Keeps built dependencies in a public GitHub package on ghcr.io, which unlike a
+  cache is never evicted: restores them, packs them, or publishes what was
+  packed. See dependency_package.py.
+
+inputs:
+  command:
+    description: restore, pack or publish
+    required: true
+  package:
+    description: The package's name, under the repository's owner
+    required: true
+  key:
+    description: What the dependencies are for, as a cache key; for restore
+    required: false
+    default: ""
+  tag:
+    description: Restore's output tag, for pack
+    required: false
+    default: ""
+  paths:
+    description: Newline-separated paths inside the workspace, for pack
+    required: false
+    default: ""
+  directory:
+    description: Where pack writes the archive and publish finds them
+    required: false
+    default: ""
+  token:
+    description: A token that may write packages, for publish
+    required: false
+    default: ""
+
+outputs:
+  hit:
+    description: '"true" when restore found the package'
+    value: ${{ steps.run.outputs.hit }}
+  tag:
+    description: The tag restore looked for, made from the key
+    value: ${{ steps.run.outputs.tag }}
+
+runs:
+  using: composite
+  steps:
+    - id: run
+      shell: bash
+      env:
+        SCRIPT: ${{ github.action_path }}/dependency_package.py
+        COMMAND: ${{ inputs.command }}
+        IMAGE: ${{ github.repository_owner }}/${{ inputs.package }}
+        KEY: ${{ inputs.key }}
+        TAG: ${{ inputs.tag }}
+        PATHS: ${{ inputs.paths }}
+        DIRECTORY: ${{ inputs.directory }}
+        SOURCE: ${{ github.server_url }}/${{ github.repository }}
+        USERNAME: ${{ github.actor }}
+        TOKEN: ${{ inputs.token }}
+      # The runner's own Python. On Windows python3 can be the Microsoft Store stub.
+      run: |
+        if [ "$RUNNER_OS" = Windows ]; then python="python"; else python="python3"; fi
+        "$python" "$SCRIPT" "$COMMAND"

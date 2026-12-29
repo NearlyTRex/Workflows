@@ -1,0 +1,17 @@
+name: Self Prune Caches
+
+# This repo's own superseded caches, deleted daily through the workflow it offers.
+on:
+  schedule:
+    - cron: "27 5 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  prune:
+    name: Prune
+    uses: $/.github/workflows/prune-caches.yml
+    permissions:
+      actions: write
+      pull-requests: read

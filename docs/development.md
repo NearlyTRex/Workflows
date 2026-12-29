@@ -18,6 +18,7 @@ so one pin fixes the whole chain. The actions are:
 | `gitleaks`, `trivy`, `trivy-config`, `actionlint` | Container actions. Their `Dockerfile` pins the image by digest |
 | `scan-range` | Works out which commits a secret scan covers: a pull request's, a push's, or the whole history |
 | `publish-release` | Tags and publishes a release all or nothing, or prints what it would do (`dry-run`) |
+| `nightly-release` | Checks whether the nightly prerelease is out of date, and replaces it once the new builds are uploaded, for `nightly-check` and `nightly-release` |
 | `tag-exists` | Whether a tag exists on GitHub, for `release-check` and `release` |
 | `release-pr` | Commits the bumped version on `release/<tag>` and opens or updates its pull request |
 | `diff-paths` | Stages the changes under some paths and writes them as a patch, for `scheduled-update` |
@@ -44,7 +45,9 @@ so one pin fixes the whole chain. The actions are:
 | `check-runner-labels` | Fails on a `-latest` runner label in the repo's workflows, for `lint`'s `pinned-runners` |
 | `build-env` | Parallel jobs, ccache, and `ci-phase`, `ci-clang-tidy`, `ci-cppcheck`, `ci-headers`, `ci-sanitize`, `ci-cpp-coverage`, `ci-mutation`, `ci-msix` and `ci-apk` on `PATH` for `cpp-build` |
 | `mutation` | Breaks a pull request's changed lines and fails when the tests don't notice, for `python-ci`'s `mutation-source` |
-| `ccache-stats` | Prints ccache's statistics and warns when `ccache-max-size` was too small |
+| `ccache-stats` | Prints ccache's statistics, warns when `ccache-max-size` was too small, and tells `cpp-build` whether the cache is worth saving |
+| `dependency-package` | Restores, packs and publishes built dependencies as a GitHub package, for `cpp-build`'s `dependency-package` and `publish-dependencies` |
+| `prune-caches` | Deletes `cpp-build`'s superseded caches and those of closed pull requests, for `prune-caches` |
 | `windows-test` | Runs a folder of test programs on Windows under full page heap, and a failing one again under cdb, for `windows-test` |
 | `check-json`, `check-toml` | Parse every tracked JSON or TOML file |
 | `psscriptanalyzer` | PSScriptAnalyzer over tracked PowerShell, errors only unless the repo has settings |
@@ -83,8 +86,9 @@ fixtures in `tests/fixtures` go through `python-ci`, `cpp-build` (the PS4 fixtur
 the classic Mac fixture with `classic-mac`, for each of its targets, the Android fixture with
 `android-abi`, packaged by `ci-apk`, the iOS fixture with `ios-sdk`, in the macOS job to need one
 Mac runner rather than two, and the UWP fixture with `msvc-uwp`, packaged by `ci-msix`),
-`compose-test`, `inno-setup` and `container-scan`, and `release.yml` runs as a dry run over the C++
-fixture's builds, so a change here is tested by the same workflows callers use, release included.
+`compose-test`, `inno-setup` and `container-scan`, and `release.yml` and `nightly-release.yml` run
+as dry runs over the C++ fixture's builds, so a change here is tested by the same workflows callers
+use, release included.
 The C++ fixture's builds are also attested for real, except on pull requests from forks, which can't
 sign. The library releases itself from `VERSION` through `self-prepare-release.yml` and
 `self-release.yml`, which runs all of `self-ci.yml` before it publishes: every repo pinned here is

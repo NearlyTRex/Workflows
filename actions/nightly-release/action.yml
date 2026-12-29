@@ -1,0 +1,61 @@
+name: Nightly release
+description: >-
+  Checks whether a nightly prerelease is out of date, or replaces it with one
+  holding new builds. See nightly_release.py.
+
+inputs:
+  command:
+    description: check or publish
+    required: true
+  tag:
+    description: The tag that moves to each nightly's commit
+    required: true
+  force:
+    description: '"true" for check to call an up-to-date nightly pending'
+    required: false
+    default: "false"
+  title:
+    required: false
+    default: ""
+  assets-dir:
+    description: Directory whose files publish attaches
+    required: false
+    default: ""
+  checksums:
+    required: false
+    default: "false"
+  notes-file:
+    required: false
+    default: ""
+  dry-run:
+    required: false
+    default: "false"
+  token:
+    required: false
+    default: ${{ github.token }}
+
+outputs:
+  pending:
+    description: From check, "true" when the commit has no nightly yet
+    value: ${{ steps.nightly.outputs.pending }}
+
+runs:
+  using: composite
+  steps:
+    - id: nightly
+      shell: bash
+      env:
+        SCRIPT: ${{ github.action_path }}/nightly_release.py
+        COMMAND: ${{ inputs.command }}
+        GH_TOKEN: ${{ inputs.token }}
+        REPO: ${{ github.repository }}
+        SHA: ${{ github.sha }}
+        RUN: ${{ github.run_id }}-${{ github.run_attempt }}
+        TAG: ${{ inputs.tag }}
+        FORCE: ${{ inputs.force }}
+        TITLE: ${{ inputs.title }}
+        ASSETS_DIR: ${{ inputs.assets-dir }}
+        CHECKSUMS: ${{ inputs.checksums }}
+        NOTES_FILE: ${{ inputs.notes-file }}
+        DRY_RUN: ${{ inputs.dry-run }}
+      run: python3 "$SCRIPT" "$COMMAND"

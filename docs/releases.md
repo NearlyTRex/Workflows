@@ -5,6 +5,8 @@
 | `prepare-release.yml` | `runs-on` (ubuntu-latest), `bump`, `version-file`, `tag-prefix` (v) | `contents: write`, `pull-requests: write` |
 | `release-check.yml` | `runs-on` (ubuntu-latest), `version-file`, `tag-prefix` (v). Outputs `version`, `tag`, `pending` | `contents: read` |
 | `release.yml` | `runs-on` (ubuntu-latest), `version-file`, `tag-prefix` (v), `title`, `draft` (false), `assets`, `checksums` (false), `notes-file`, `dry-run` (false) | `contents: write` |
+| `nightly-check.yml` | `runs-on` (ubuntu-latest), `tag` (nightly), `force` (false). Output `pending` | `contents: read` |
+| `nightly-release.yml` | `runs-on` (ubuntu-latest), `tag` (nightly), `title`, `assets`, `checksums` (false), `notes-file`, `dry-run` (false) | `contents: write` |
 | `attest.yml` | `runs-on` (ubuntu-latest), `artifacts` | `id-token: write`, `attestations: write` |
 
 The version file is the only place a version is written: `pyproject.toml`, `package.json`,
@@ -79,6 +81,56 @@ jobs:
       assets: installer
       checksums: true
 ```
+
+## Nightlies
+
+`nightly-release` keeps one prerelease, tagged `nightly`, holding the newest builds, so changes can
+be tried before the next version. `nightly-check` skips the builds when nothing has changed since:
+
+```yaml
+on:
+  schedule:
+    - cron: "23 4 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  check:
+    uses: NearlyTRex/Workflows/.github/workflows/nightly-check.yml@<sha> # vX
+    permissions:
+      contents: read
+
+  build:
+    needs: check
+    if: needs.check.outputs.pending == 'true'
+    uses: NearlyTRex/Workflows/.github/workflows/cpp-build.yml@<sha> # vX
+    permissions:
+      contents: read
+    with:
+      build-command: ./package.sh
+      artifact: app-linux
+      artifact-path: dist/*
+
+  nightly:
+    needs: build
+    uses: NearlyTRex/Workflows/.github/workflows/nightly-release.yml@<sha> # vX
+    permissions:
+      contents: write
+    with:
+      assets: app-*
+```
+
+The last nightly stays up until every new file is uploaded, and a versioned release is never
+replaced. Its notes give the commit and link what changed since the latest release.
+
+- **Versions from `git describe`:** match only version tags, as in `git describe --match "v*"`, or
+  builds after a nightly are named after its tag.
+- **Watchers:** GitHub notifies people watching the repo's releases of each nightly.
+- **Schedules:** GitHub can start them late, and disables them in a public repo after 60 days
+  without activity.
+
+## Pull requests opened by the workflows
 
 GitHub doesn't start workflows by itself on a PR opened with the workflow token. Where checks are
 required, start them with **Approve workflows to run** on the release PR.

@@ -1,0 +1,34 @@
+name: Prune Caches
+
+# Deletes the caches cpp-build no longer needs, so the repository stays under
+# GitHub's 10 GB and its other caches aren't evicted: all but the newest of each
+# name on each branch, and those of closed pull requests. Other caches are left
+# alone. Call it from a workflow of its own, daily and after a push to the
+# default branch.
+on:
+  workflow_call:
+    inputs:
+      runs-on:
+        description: The runner label; a versioned one, such as ubuntu-24.04, keeps the job on one image
+        type: string
+        default: ubuntu-latest
+      dry-run:
+        description: List the caches without deleting them
+        type: boolean
+        default: false
+
+permissions: {}
+
+jobs:
+  prune:
+    name: Prune
+    runs-on: ${{ inputs.runs-on }}
+    timeout-minutes: 10
+    permissions:
+      actions: write # to delete caches
+      pull-requests: read # to see which pull requests are closed
+    steps:
+      - uses: $/actions/prune-caches
+        with:
+          token: ${{ github.token }}
+          dry-run: ${{ inputs.dry-run }}
