@@ -2,9 +2,10 @@ name: Scheduled Update
 
 # Regenerates files with the repo's own command, such as a data export, and
 # opens a pull request with whatever changed into the branch the run started
-# from. The command runs in a job that can only read the repo; a second job that
-# runs none of the repo's code commits the result and opens the pull request, so
-# a compromised dependency of the command never holds a token that can write.
+# from. The command runs in a job that can only read the repo, and so does
+# test-command, which tries the result first. A last job that runs none of the
+# repo's code commits the result and opens the pull request, so a compromised
+# dependency of either command never holds a token that can write.
 on:
   workflow_call:
     inputs:
@@ -13,7 +14,9 @@ on:
         type: string
         default: ubuntu-latest
       command:
-        description: Regenerates the files, run with bash from the repo root
+        description: >-
+          Regenerates the files, run with bash from the repo root. Markdown it writes to the file
+          named by $NOTES_FILE goes in the pull request's description.
         type: string
         required: true
       paths:
@@ -40,9 +43,30 @@ on:
         description: Set up this Node.js version, with npm's download cache, before the command
         type: string
         default: ""
+      github-token:
+        description: Give the command the job's read-only token as GITHUB_TOKEN, for GitHub's higher API limit
+        type: boolean
+        default: false
       timeout-minutes:
         type: number
         default: 60
+      test-command:
+        description: >-
+          Tries the changes, run with bash from the repo root with them applied. The pull request is
+          opened either way, and says how it went. Empty skips the trial.
+        type: string
+        default: ""
+      test-python-version:
+        description: Before test-command, set up this Python and install the project into it
+        type: string
+        default: ""
+      test-lock-file:
+        description: Hash-locked requirements for test-python-version. Without it the project installs with pip install -e ".[dev]".
+        type: string
+        default: requirements-dev.txt
+      test-timeout-minutes:
+        type: number
+        default: 30
     outputs:
       changed:
         description: Whether the command changed anything under paths
@@ -61,39 +85,46 @@ jobs:
     permissions:
       contents: read
     outputs:
-      changed: ${{ steps.diff.outputs.changed }}
+      changed: ${{ steps.generate.outputs.changed }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - if: inputs.node-version != ''
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - id: generate
+        uses: $/actions/update-generate
         with:
-          node-version: ${{ inputs.node-version }}
-          cache: npm
-
-      - name: Command
-        env:
-          COMMAND: ${{ inputs.command }}
-        run: bash -euo pipefail -c "$COMMAND"
-
-      - id: diff
-        uses: $/actions/diff-paths
-        with:
+          command: ${{ inputs.command }}
           paths: ${{ inputs.paths }}
+          node-version: ${{ inputs.node-version }}
+          token: ${{ inputs.github-token && github.token || '' }}
 
-      - if: steps.diff.outputs.changed == 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+  # Comes before the pull request, since GitHub starts no checks on one opened
+  # with the workflow token
+  trial:
+    name: Trial
+    needs: generate
+    if: needs.generate.outputs.changed == 'true' && inputs.test-command != ''
+    runs-on: ${{ inputs.runs-on }}
+    timeout-minutes: ${{ inputs.test-timeout-minutes }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          name: scheduled-update-patch
-          path: ${{ runner.temp }}/changes.patch
-          retention-days: 1
+          persist-credentials: false
+
+      - uses: $/actions/update-trial
+        with:
+          command: ${{ inputs.test-command }}
+          python-version: ${{ inputs.test-python-version }}
+          lock-file: ${{ inputs.test-lock-file }}
 
   pull-request:
     name: Pull request
-    needs: generate
-    if: needs.generate.outputs.changed == 'true'
+    needs: [generate, trial]
+    # A failed trial still opens it, with a warning
+    if: ${{ !cancelled() && needs.generate.outputs.changed == 'true' }}
     runs-on: ${{ inputs.runs-on }}
     timeout-minutes: 10
     permissions:
@@ -114,25 +145,10 @@ jobs:
         with:
           ref: ${{ github.ref_name }}
 
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: scheduled-update-patch
-          path: ${{ runner.temp }}
-
-      - id: commit
-        uses: $/actions/commit-patch
+      - id: pr
+        uses: $/actions/update-pull-request
         with:
           message: ${{ inputs.commit-message }}
-          branch: ${{ inputs.pr-branch || format('scheduled-update/{0}', github.ref_name) }}
-          force: "true"
-
-      - id: pr
-        uses: $/actions/open-pr
-        with:
-          head: ${{ inputs.pr-branch || format('scheduled-update/{0}', github.ref_name) }}
-          title: ${{ steps.commit.outputs.message }}
-          body: >-
-            Opened by the ${{ github.workflow }} workflow, which force-pushes this branch on
-            every run that finds changes, so this pull request always holds the latest ones.
-            Merge it whenever, or leave it to pick up the next run's.
+          branch: ${{ inputs.pr-branch }}
           assignees: ${{ inputs.assignees }}
+          trial: ${{ needs.trial.result }}

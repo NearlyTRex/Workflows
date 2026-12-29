@@ -22,9 +22,13 @@ so one pin fixes the whole chain. The actions are:
 | `tag-exists` | Whether a tag exists on GitHub, for `release-check` and `release` |
 | `release-pr` | Commits the bumped version on `release/<tag>` and opens or updates its pull request |
 | `changed-paths` | Says whether a pull request or a push changed anything under some paths, for `changed-paths` |
-| `diff-paths` | Stages the changes under some paths and writes them as a patch, for `scheduled-update` |
+| `diff-paths` | Stages the changes under some paths and writes them as a patch, for `update-generate` |
 | `commit-patch` | Applies a `diff-paths` patch, commits it as `github-actions[bot]` and pushes it, by force for a pull request's branch |
-| `open-pr` | Opens a pull request, or updates the one already open from the branch, for `release-pr` and `scheduled-update` |
+| `open-pr` | Opens a pull request, or updates the one already open from the branch, for `release-pr` and `update-pull-request` |
+| `update-generate` | Runs a command and uploads what it changed under some paths, with its notes, for `scheduled-update` |
+| `update-trial` | Applies what `update-generate` uploaded and runs a command to try it, for `scheduled-update` |
+| `update-pull-request` | Commits what `update-generate` uploaded and opens or updates its pull request, for `scheduled-update` |
+| `update-notes` | Writes a pull request's description from the command's notes and how the trial went, for `update-pull-request` |
 | `wait-for-url` | Waits for a URL to answer below 400, by the clock, for `compose-test` |
 | `shellcheck` | Finds tracked shell scripts by extension and shebang, and shellchecks them |
 | `llvm` | An LLVM release from apt.llvm.org beside the runner's clang, or from LLVM's Windows archive first on `PATH`, for `cpp-build`'s `llvm-version` |
@@ -35,7 +39,7 @@ so one pin fixes the whole chain. The actions are:
 | `build-target` | Fails when `cpp-build`'s inputs name an unknown target, two images, or one the runner can't build for |
 | `install-packages` | Packages from apt on Linux, with or without sudo, or Homebrew on macOS |
 | `inno-setup` | Installs Inno Setup and compiles an installer script, for `inno-setup` |
-| `python-install` | Installs a Python project and its test requirements, from the lock when there is one, for `python-ci` |
+| `python-install` | Installs a Python project and its test requirements, from the lock when there is one, for `python-ci` and `update-trial` |
 | `ruff`, `yamllint` | Each by the repo's own config, or by a default without one, for `python-ci` and `lint` |
 | `pip-audit` | Audits each hash-locked requirements file by itself, for `security` |
 | `check-inline-scripts` | Fails on a branch or loop in a `run:` step, for `lint`'s `inline-scripts` |

@@ -1,0 +1,45 @@
+name: Update trial
+description: >-
+  Applies the changes update-generate uploaded in an earlier job and runs a command to try them.
+  Needs a checkout of the same commit and only contents read.
+
+inputs:
+  command:
+    description: Run with bash from the repo root
+    required: true
+  python-version:
+    description: Set up this Python and install the project into it before the command
+    required: false
+    default: ""
+  lock-file:
+    description: Hash-locked requirements for python-version, as python-install takes them
+    required: false
+    default: requirements-dev.txt
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: scheduled-update-patch
+        path: ${{ runner.temp }}
+
+    - name: Apply the changes
+      shell: bash
+      run: git apply "$RUNNER_TEMP/changes.patch"
+
+    - if: inputs.python-version != ''
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    - if: inputs.python-version != ''
+      uses: $/actions/python-install
+      with:
+        lock-file: ${{ inputs.lock-file }}
+
+    - name: Command
+      shell: bash
+      env:
+        COMMAND: ${{ inputs.command }}
+      run: bash -euo pipefail -c "$COMMAND"

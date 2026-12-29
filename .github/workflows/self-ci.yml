@@ -502,6 +502,41 @@ jobs:
         actions/changed-paths/
         .github/workflows/changed-paths.yml
 
+  # scheduled-update's jobs but the last, which would open a pull request
+  update-generate:
+    name: Update generate
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: $/actions/update-generate
+        with:
+          command: |
+            echo updated | tee tests/fixtures/site/update.txt
+            echo "- A note" > "$NOTES_FILE"
+          paths: tests/fixtures/site
+
+  update-trial:
+    name: Update trial
+    needs: update-generate
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: $/actions/update-trial
+        with:
+          command: |
+            grep -qx updated tests/fixtures/site/update.txt
+            grep -qx -e "- A note" "$RUNNER_TEMP/notes.md"
+
   # The one check the ruleset requires, tested on this workflow. It names its file
   # because self-release.yml calls this one, and the run is then that workflow's.
   passed:
@@ -531,6 +566,8 @@ jobs:
       - nightly-check
       - nightly-dry-run
       - changed-paths
+      - update-generate
+      - update-trial
     if: always()
     uses: $/.github/workflows/checks-passed.yml
     permissions:

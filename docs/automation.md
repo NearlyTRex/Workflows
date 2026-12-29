@@ -2,7 +2,7 @@
 
 | Workflow | Inputs (defaults) | Caller grants |
 |---|---|---|
-| `scheduled-update.yml` | `runs-on` (ubuntu-latest), `command`, `paths`, `commit-message` (Update generated files: {date}), `pr-branch` (scheduled-update/BASE), `assignees`, `node-version`, `timeout-minutes` (60). Outputs `changed`, `pr-url` | `contents: write`, `pull-requests: write` |
+| `scheduled-update.yml` | `runs-on` (ubuntu-latest), `command`, `paths`, `commit-message` (Update generated files: {date}), `pr-branch` (scheduled-update/BASE), `assignees`, `node-version`, `github-token` (false), `timeout-minutes` (60), `test-command`, `test-python-version`, `test-lock-file` (requirements-dev.txt), `test-timeout-minutes` (30). Outputs `changed`, `pr-url` | `contents: write`, `pull-requests: write` |
 | `license-year.yml` | `runs-on` (ubuntu-latest), `path` (LICENSE), `assignees`. Outputs `pr-url` | `contents: write`, `pull-requests: write` |
 | `pages.yml` | `runs-on` (ubuntu-latest), `build-command`, `path` (_site), `deploy` (true). Outputs `page-url` | `contents: read`, `pages: write`, `id-token: write` |
 
@@ -16,15 +16,23 @@ A run that changes nothing does nothing.
 - **One pull request:** each run commits onto the base branch's tip and force-pushes
   `pr-branch`, so a single pull request always holds the latest changes; an open one gets the
   new title. Merge it whenever. `assignees` get it, so it shows up in their review queue.
-- **Two jobs:** `command` runs with read-only access, and `diff-paths` writes what it changed
-  as a patch. A second job, which runs none of the repo's code, applies it with
-  `commit-patch` and opens the pull request with `open-pr`, so a compromised dependency of
-  the command never holds a token that can write.
+- **Separate jobs:** `command` runs with read-only access in the `update-generate` action, which
+  uploads what it changed as a patch. The last job runs none of the repo's code: its
+  `update-pull-request` action commits the patch and opens the pull request, so a compromised
+  dependency of the command never holds a token that can write.
+- **Notes:** Markdown that `command` writes to the file named by `$NOTES_FILE` goes in the pull
+  request's description, such as links to release notes.
+- **Trial:** `test-command` runs in a read-only job of its own with the changes applied, before the
+  pull request is opened. One that fails fails the run, but the pull request is still opened, with a
+  warning at its top. `test-python-version` installs the project first, as `python-ci` does.
+- **`github-token`:** gives `command` the job's read-only token as `GITHUB_TOKEN`, for one that
+  makes GitHub API calls, whose limit without a token is low and shared.
 - **Moved branch:** the changes are applied to the base branch's tip. If a push since the
   command started touched the same lines, the run fails and the next one starts from the new
   tip.
 - **No CI on the pull request:** GitHub doesn't start runs for a pull request opened with the
-  workflow token, so don't make checks required on the base branch.
+  workflow token, so don't make checks required on the base branch. `test-command` is the way
+  to check the changes.
 - **Repo setting:** "Allow GitHub Actions to create and approve pull requests", as for
   prepare-release (see [Repo settings](setup.md#repo-settings)).
 - **`node-version`:** sets up Node.js with npm's download cache, which needs a
@@ -47,6 +55,7 @@ jobs:
       node-version: "24"
       command: npm ci && node generate.js
       paths: data/
+      test-command: npm test
 ```
 
 ## `license-year`

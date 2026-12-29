@@ -1,0 +1,57 @@
+name: Update generate
+description: >-
+  Runs a command that regenerates files, and uploads what it changed under paths, with any notes it
+  wrote to $NOTES_FILE, for update-trial and update-pull-request in later jobs. Needs a checkout and
+  only contents read. Outputs changed.
+
+inputs:
+  command:
+    description: Run with bash from the repo root
+    required: true
+  paths:
+    description: The files or directories the command writes, separated by spaces or newlines
+    required: true
+  node-version:
+    description: Set up this Node.js version, with npm's download cache, before the command
+    required: false
+    default: ""
+  token:
+    description: Given to the command as GITHUB_TOKEN; empty gives it none
+    required: false
+    default: ""
+
+outputs:
+  changed:
+    description: '"true" when anything under paths changed'
+    value: ${{ steps.diff.outputs.changed }}
+
+runs:
+  using: composite
+  steps:
+    - if: inputs.node-version != ''
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: ${{ inputs.node-version }}
+        cache: npm
+
+    - name: Command
+      shell: bash
+      env:
+        COMMAND: ${{ inputs.command }}
+        NOTES_FILE: ${{ runner.temp }}/notes.md
+        GITHUB_TOKEN: ${{ inputs.token }}
+      run: bash -euo pipefail -c "$COMMAND"
+
+    - id: diff
+      uses: $/actions/diff-paths
+      with:
+        paths: ${{ inputs.paths }}
+
+    - if: steps.diff.outputs.changed == 'true'
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: scheduled-update-patch
+        path: |
+          ${{ runner.temp }}/changes.patch
+          ${{ runner.temp }}/notes.md
+        retention-days: 1
