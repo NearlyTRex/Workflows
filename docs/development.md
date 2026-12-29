@@ -21,6 +21,7 @@ so one pin fixes the whole chain. The actions are:
 | `nightly-release` | Checks whether the nightly prerelease is out of date, and replaces it once the new builds are uploaded, for `nightly-check` and `nightly-release` |
 | `tag-exists` | Whether a tag exists on GitHub, for `release-check` and `release` |
 | `release-pr` | Commits the bumped version on `release/<tag>` and opens or updates its pull request |
+| `changed-paths` | Says whether a pull request or a push changed anything under some paths, for `changed-paths` |
 | `diff-paths` | Stages the changes under some paths and writes them as a patch, for `scheduled-update` |
 | `commit-patch` | Applies a `diff-paths` patch, commits it as `github-actions[bot]` and pushes it, by force for a pull request's branch |
 | `open-pr` | Opens a pull request, or updates the one already open from the branch, for `release-pr` and `scheduled-update` |

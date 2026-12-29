@@ -1,0 +1,52 @@
+name: Changed Paths
+
+# Reports whether a pull request or a push changed anything under some paths, so
+# a job that reads only those can be skipped. Unlike a workflow's own paths
+# filter, it leaves the other jobs, and the check a ruleset requires, running:
+#
+#   changes: uses changed-paths.yml with paths
+#   build:   needs: changes, if: needs.changes.outputs.changed == 'true'
+on:
+  workflow_call:
+    inputs:
+      runs-on:
+        description: The runner label; a versioned one, such as ubuntu-24.04, keeps the job on one image
+        type: string
+        default: ubuntu-latest
+      paths:
+        description: >-
+          Files, directories or git pathspecs, separated by spaces or newlines. Name everything
+          the job reads, the calling workflow's file included
+        type: string
+        required: true
+    outputs:
+      changed:
+        description: >-
+          "true" when anything under paths changed, and for events other than a pull request or a
+          push
+        value: ${{ jobs.compare.outputs.changed }}
+
+permissions: {}
+
+jobs:
+  compare:
+    name: Compare
+    runs-on: ${{ inputs.runs-on }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      changed: ${{ steps.compare.outputs.changed }}
+    steps:
+      # Only the commits' file lists are compared, so next to no files are downloaded
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+          sparse-checkout: /.github/
+          sparse-checkout-cone-mode: false
+
+      - id: compare
+        uses: $/actions/changed-paths
+        with:
+          paths: ${{ inputs.paths }}

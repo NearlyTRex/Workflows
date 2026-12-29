@@ -7,6 +7,7 @@ counts.
 | Workflow | Inputs (defaults) | Caller grants |
 |---|---|---|
 | `checks-passed.yml` | `runs-on` (ubuntu-latest), `needs`, `workflow-file` (the running one), `optional` | `contents: read` |
+| `changed-paths.yml` | `runs-on` (ubuntu-latest), `paths`. Output `changed` | `contents: read` |
 | `gate-guard.yml` | `runs-on` (ubuntu-latest), `label` (gate-change) | `contents: read` |
 
 ## `checks-passed`
@@ -42,6 +43,37 @@ job differently in each workflow, since a ruleset knows checks by that name alon
   share one result, so a leg without a runner could hide another's failure.
 
 `init_repo.py --settings` makes these checks required (see [Repo settings](setup.md#repo-settings)).
+
+## `changed-paths`
+
+`changed-paths` says whether a pull request or a push changed anything under `paths`, so a slow job
+that reads only those can be skipped. A workflow's own `paths` filter can't do that: it skips every
+job, `checks-passed` with them, and a required check that never runs blocks the pull request.
+
+```yaml
+changes:
+  uses: NearlyTRex/Workflows/.github/workflows/changed-paths.yml@<sha> # vX
+  permissions:
+    contents: read
+  with:
+    paths: |
+      engine/
+      cmake/
+      .github/workflows/ci.yml
+
+engine:
+  needs: changes
+  if: needs.changes.outputs.changed == 'true'
+  uses: NearlyTRex/Workflows/.github/workflows/cpp-build.yml@<sha> # vX
+```
+
+- **Everything the job reads:** name it all, the workflow's file included, or a change that breaks
+  the job skips it. A path that matches no file fails.
+- **Compared with:** the branch a pull request merges into, so every commit of it counts, or the
+  commit before a push.
+- **When in doubt, it runs:** other events, new branches and force pushes count as changed.
+- **After a failure on the default branch:** a later push that leaves `paths` alone skips the job,
+  and so passes. Look at the run that failed, not only the latest.
 
 ## `gate-guard`
 
