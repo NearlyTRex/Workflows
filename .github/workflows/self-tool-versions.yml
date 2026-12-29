@@ -1,9 +1,8 @@
 name: Self Tool Versions
 
-# Tools Dependabot can't track. Chocolatey isn't one of its ecosystems, so the
-# Inno Setup version inno-setup.yml installs would go stale silently, as would
-# the OpenOrbis release actions/openorbis pins and the devkitPro, linux-image and
-# Retro68 images cpp-build.yml names inside an expression; this run fails, with the version or digest to move to, when a newer one is out.
+# Moves the tools Dependabot can't track, pinned in actions/shared/tool-versions.json, to their
+# newest releases, in a pull request. Self CI builds with each of them, so start its checks with
+# Approve workflows to run before merging.
 on:
   schedule:
     - cron: "43 6 * * 1"
@@ -11,17 +10,22 @@ on:
 
 permissions: {}
 
+concurrency:
+  group: self-tool-versions
+  cancel-in-progress: false
+
 jobs:
-  check:
-    name: Check
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
+  update:
+    name: Update
+    uses: $/.github/workflows/scheduled-update.yml
     permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: python3 scripts/check_tool_versions.py
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
+      contents: write
+      pull-requests: write
+    with:
+      command: python3 scripts/update_tool_versions.py
+      paths: actions/shared/tool-versions.json
+      github-token: true
+      timeout-minutes: 5
+      commit-message: "Update tool versions: {date}"
+      pr-branch: scheduled-update/tool-versions
+      assignees: NearlyTRex

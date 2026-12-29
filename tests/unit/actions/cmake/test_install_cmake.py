@@ -98,25 +98,3 @@ def test_reads_the_environment_when_run_as_a_script(monkeypatch, capsys):
         runpy.run_path(str(ROOT / "actions" / "cmake" / "install_cmake.py"), run_name="__main__")
     assert exit_info.value.code == 1
     assert "CMAKE_VERSION must be a release" in capsys.readouterr().out
-
-
-def test_fetch_reads_the_whole_response(monkeypatch):
-    class Response:
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *args):
-            return False
-
-        def read(self):
-            return b"archive"
-
-    opened = []
-
-    def urlopen(url, timeout):
-        opened.append((url, timeout))
-        return Response()
-
-    monkeypatch.setattr(install_cmake.urllib.request, "urlopen", urlopen)
-    assert install_cmake.fetch(f"{BASE}/x.tar.gz") == b"archive"
-    assert opened == [(f"{BASE}/x.tar.gz", 300)]

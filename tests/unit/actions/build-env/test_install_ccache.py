@@ -2,6 +2,7 @@
 
 import hashlib
 import io
+import json
 import runpy
 import sys
 import zipfile
@@ -22,11 +23,16 @@ def release_zip(files):
     return buffer.getvalue()
 
 
-def pinned(monkeypatch, arch, data):
-    """Pin arch's release to data's own sha256, so a test archive passes the check."""
-    release = install_ccache.RELEASES[arch]
-    monkeypatch.setitem(install_ccache.RELEASES, arch, release._replace(sha256=hashlib.sha256(data).hexdigest()))
-    return release.url
+def pinned(tmp_path, monkeypatch, data):
+    """Pin ccache 5.0 with data's own sha256 for each machine, so a test archive passes the check."""
+    digest = hashlib.sha256(data).hexdigest()
+    path = tmp_path / "pins.json"
+    path.write_text(json.dumps({"ccache": {"version": "5.0", "sha256": {"X64": digest, "ARM64": digest}}}))
+    monkeypatch.setattr(install_ccache, "PINS", path)
+
+
+def release_url(machine):
+    return f"https://github.com/ccache/ccache/releases/download/v5.0/ccache-5.0-windows-{machine}.zip"
 
 
 def run(tmp_path, downloads, arch="X64"):
@@ -40,32 +46,24 @@ def run(tmp_path, downloads, arch="X64"):
     return install_ccache.main(env, download=download), requested
 
 
-@pytest.mark.parametrize("arch, folder", [
-    ("X64", "ccache-4.14.3-windows-x86_64"),
-    ("ARM64", "ccache-4.14.3-windows-aarch64"),
-])
-def test_unpacks_the_checked_archive_and_puts_ccache_on_path(tmp_path, capsys, monkeypatch, arch, folder):
+@pytest.mark.parametrize("arch, machine", [("X64", "x86_64"), ("ARM64", "aarch64")])
+def test_unpacks_the_checked_archive_and_puts_ccache_on_path(tmp_path, capsys, monkeypatch, arch, machine):
+    folder = f"ccache-5.0-windows-{machine}"
     data = release_zip({f"{folder}/ccache.exe": b"MZ", f"{folder}/MANUAL.md": b"# ccache"})
-    url = pinned(monkeypatch, arch, data)
-    status, requested = run(tmp_path, {url: data}, arch=arch)
+    pinned(tmp_path, monkeypatch, data)
+    status, requested = run(tmp_path, {release_url(machine): data}, arch=arch)
     bin_dir = tmp_path / "temp" / "ccache-install" / folder
-    assert status == 0
-    assert requested == [url] and url.endswith(f"/v4.14.3/{folder}.zip")
+    assert status == 0 and requested == [release_url(machine)]
     assert (bin_dir / "ccache.exe").read_bytes() == b"MZ"
     assert (tmp_path / "github_path").read_text(encoding="utf-8") == f"{bin_dir}\n"
-    assert capsys.readouterr().out == f"ccache 4.14.3 in {bin_dir}\n"
+    assert capsys.readouterr().out == f"ccache 5.0 in {bin_dir}\n"
 
 
-def test_pins_the_digests_github_lists():
-    assert install_ccache.RELEASES["X64"].sha256 == "c845c3d65be81954c75659145a522a793a27586bf940c5dcfe18af33fa1a67dd"
-    assert install_ccache.RELEASES["ARM64"].sha256 == "4c12ee652936c83b7730ff16f93c86e9e905a91aed9549ce1304185f33c8b3e4"
-
-
-def test_an_archive_that_does_not_match_its_pin_is_refused(tmp_path, capsys):
-    url = install_ccache.RELEASES["X64"].url
-    status, _ = run(tmp_path, {url: release_zip({"ccache/ccache.exe": b"MZ"})})
+def test_an_archive_that_does_not_match_its_pin_is_refused(tmp_path, capsys, monkeypatch):
+    pinned(tmp_path, monkeypatch, b"the archive pinned")
+    status, _ = run(tmp_path, {release_url("x86_64"): release_zip({"ccache/ccache.exe": b"MZ"})})
     assert status == 1
-    assert capsys.readouterr().out == f"::error::{url} does not match its pinned sha256\n"
+    assert capsys.readouterr().out == f"::error::{release_url('x86_64')} does not match its pinned sha256\n"
     assert not (tmp_path / "github_path").exists()
 
 
@@ -76,10 +74,10 @@ def test_an_archive_that_does_not_match_its_pin_is_refused(tmp_path, capsys):
 ])
 def test_an_archive_without_one_ccache_in_a_folder_is_refused(tmp_path, capsys, monkeypatch, files):
     data = release_zip(files)
-    url = pinned(monkeypatch, "X64", data)
-    status, _ = run(tmp_path, {url: data})
+    pinned(tmp_path, monkeypatch, data)
+    status, _ = run(tmp_path, {release_url("x86_64"): data})
     assert status == 1
-    assert capsys.readouterr().out == f"::error::{url} does not hold one ccache.exe in a folder\n"
+    assert capsys.readouterr().out == f"::error::{release_url('x86_64')} does not hold one ccache.exe in a folder\n"
     assert not (tmp_path / "github_path").exists()
 
 
@@ -97,25 +95,3 @@ def test_reads_the_environment_when_run_as_a_script(monkeypatch, capsys):
         runpy.run_path(str(ROOT / "actions" / "build-env" / "install_ccache.py"), run_name="__main__")
     assert exit_info.value.code == 1
     assert "no Windows build for X86" in capsys.readouterr().out
-
-
-def test_fetch_reads_the_whole_response(monkeypatch):
-    class Response:
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *args):
-            return False
-
-        def read(self):
-            return b"archive"
-
-    opened = []
-
-    def urlopen(url, timeout):
-        opened.append((url, timeout))
-        return Response()
-
-    monkeypatch.setattr(install_ccache.urllib.request, "urlopen", urlopen)
-    assert install_ccache.fetch("https://example.invalid/x.zip") == b"archive"
-    assert opened == [("https://example.invalid/x.zip", 300)]

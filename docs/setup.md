@@ -90,9 +90,9 @@ Each repo that uses these workflows needs:
   It also requires the checks of every `checks-passed` and `gate-guard` job in the repo's
   workflows, so a pull request that fails one can't merge (see [Gates](gates.md)). Merge those
   workflows first: a required check nothing reports blocks every pull request. A repo that calls
-  `scheduled-update` or `license-year` gets no required checks, as GitHub runs none on the pull
-  requests they open. On prepare-release's pull requests, start them with **Approve workflows to
-  run**.
+  `scheduled-update` or `license-year` gets no required checks: GitHub holds the checks of the pull
+  requests they open, so each would need **Approve workflows to run** before it could merge, as
+  prepare-release's do.
 
 - **A `gate-change` label**, which lets a pull request past `gate-guard`.
 

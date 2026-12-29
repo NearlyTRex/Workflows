@@ -54,7 +54,7 @@ has prepare-release.yml, and private vulnerability reporting when it has SECURIT
 It also protects the default branch with a ruleset: changes arrive by pull request, and
 it can't be force-pushed or deleted. A ruleset of the same name is updated, not doubled.
 Where TARGET's workflows call checks-passed or gate-guard, the ruleset requires those checks
-too, unless a scheduled-update or license-year workflow opens pull requests no checks run on.
+too, unless a scheduled-update or license-year workflow opens pull requests whose checks GitHub holds.
 It changes nothing in TARGET itself.
 """
 

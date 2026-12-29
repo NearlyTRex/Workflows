@@ -601,7 +601,7 @@ def test_settings_require_the_checks_the_workflows_offer(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("name", ["scheduled-update", "license-year"])
-def test_settings_require_no_checks_where_pull_requests_get_none(tmp_path, capsys, monkeypatch, name):
+def test_settings_require_no_checks_where_pull_requests_have_theirs_held(tmp_path, capsys, monkeypatch, name):
     caller = f"jobs:\n  update:\n    uses: NearlyTRex/Workflows/.github/workflows/{name}.yml@{'0' * 40} # v1\n"
     repo = with_origin(make_repo(tmp_path, {**PYTHON, ".github/workflows/data.yml": caller}))
     init_repo.main([str(repo), "--ref", "HEAD"])
@@ -609,7 +609,7 @@ def test_settings_require_no_checks_where_pull_requests_get_none(tmp_path, capsy
     fake_gh(monkeypatch, payloads=payloads)
     assert init_repo.main([str(repo), "--settings"]) == 0
     assert payloads == [init_repo.ruleset.branch_ruleset()]
-    assert "GitHub runs none on the pull requests data.yml opens" in capsys.readouterr().out
+    assert "GitHub holds those of the pull requests data.yml opens" in capsys.readouterr().out
 
 
 def test_settings_update_the_ruleset_rather_than_add_another(tmp_path, monkeypatch):

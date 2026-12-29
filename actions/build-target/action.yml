@@ -5,12 +5,6 @@ description: >-
   check_build_target.py.
 
 inputs:
-  container:
-    default: ""
-  devkitpro:
-    default: ""
-  linux-image:
-    default: ""
   classic-mac:
     default: "false"
   android-abi:
@@ -24,9 +18,6 @@ runs:
     - shell: bash
       env:
         SCRIPT: ${{ github.action_path }}/check_build_target.py
-        CONTAINER: ${{ inputs.container }}
-        DEVKITPRO_PLATFORM: ${{ inputs.devkitpro }}
-        LINUX_IMAGE: ${{ inputs.linux-image }}
         CLASSIC_MAC: ${{ inputs.classic-mac }}
         ANDROID_ABI: ${{ inputs.android-abi }}
         IOS_SDK: ${{ inputs.ios-sdk }}

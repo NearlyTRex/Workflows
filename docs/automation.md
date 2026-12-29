@@ -30,9 +30,9 @@ A run that changes nothing does nothing.
 - **Moved branch:** the changes are applied to the base branch's tip. If a push since the
   command started touched the same lines, the run fails and the next one starts from the new
   tip.
-- **No CI on the pull request:** GitHub doesn't start runs for a pull request opened with the
-  workflow token, so don't make checks required on the base branch. `test-command` is the way
-  to check the changes.
+- **CI waits for you:** GitHub holds the checks of a pull request opened with the workflow token
+  until you choose **Approve workflows to run** on it. Checks required on the base branch would
+  need that before every merge. `test-command` checks the changes without that.
 - **Repo setting:** "Allow GitHub Actions to create and approve pull requests", as for
   prepare-release (see [Repo settings](setup.md#repo-settings)).
 - **`node-version`:** sets up Node.js with npm's download cache, which needs a

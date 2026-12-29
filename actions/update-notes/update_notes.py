@@ -39,7 +39,7 @@ def describe_update(notes, trial, workflow):
     """The whole description: the trial first, so that a failed one is seen before the notes."""
     closing = (f"Opened by the {workflow} workflow, which force-pushes this branch on every run that finds "
                "changes, so this pull request always holds the latest ones. Merge it whenever, or leave it to "
-               "pick up the next run's.")
+               "pick up the next run's. GitHub holds its checks until you choose **Approve workflows to run**.")
     return "\n\n".join(part for part in (trial, notes, closing) if part)
 
 

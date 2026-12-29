@@ -270,14 +270,34 @@ on:
 permissions: {}
 
 jobs:
+  # A job's container is chosen before its steps run, so the pinned images are looked
+  # up in a job of their own, skipped when no input needs one
+  image:
+    name: Image
+    if: inputs.devkitpro != '' || inputs.linux-image != '' || inputs.classic-mac
+    runs-on: ${{ inputs.runs-on }}
+    timeout-minutes: 5
+    permissions: {}
+    outputs:
+      image: ${{ steps.image.outputs.image }}
+    steps:
+      - id: image
+        uses: $/actions/build-image
+        with:
+          container: ${{ inputs.container }}
+          devkitpro: ${{ inputs.devkitpro }}
+          linux-image: ${{ inputs.linux-image }}
+          classic-mac: ${{ inputs.classic-mac }}
+
   build:
     name: Build
+    needs: image
+    if: ${{ !cancelled() && needs.image.result != 'failure' }}
     runs-on: ${{ inputs.runs-on }}
     # An empty string is not a valid container, so no image means null. The
     # caller's image is pinned by digest by the caller, as with any other input;
-    # devkitpro's, linux-image's and classic-mac's are pinned here, and
-    # self-tool-versions says when one is out.
-    container: ${{ inputs.container || fromJSON('{"switch":"devkitpro/devkita64:20260219@sha256:1fc388c3a0d34bd2045a6dadcb1020e069d5f876a187fd705de14b4440c00282"}')[inputs.devkitpro] || fromJSON('{"ubuntu-22.04":"buildpack-deps:jammy-scm@sha256:4aac812b52162fbc8aad7c2ec9b4f07931667204122a538e0f122c6e893f1cbb"}')[inputs.linux-image] || (inputs.classic-mac && 'ghcr.io/autc04/retro68:latest@sha256:a7e05b23e227259da6f7eed99d54b39b4595fffe26a29ba91916350ca6d2dba3') || null }} # zizmor: ignore[unpinned-images]
+    # the image job's are pinned in actions/shared/tool-versions.json.
+    container: ${{ inputs.container || needs.image.outputs.image || null }} # zizmor: ignore[unpinned-images]
     timeout-minutes: ${{ inputs.timeout-minutes }}
     permissions:
       contents: read
@@ -296,9 +316,6 @@ jobs:
       - name: Check the target
         uses: $/actions/build-target
         with:
-          container: ${{ inputs.container }}
-          devkitpro: ${{ inputs.devkitpro }}
-          linux-image: ${{ inputs.linux-image }}
           classic-mac: ${{ inputs.classic-mac }}
           android-abi: ${{ inputs.android-abi }}
           ios-sdk: ${{ inputs.ios-sdk }}

@@ -99,8 +99,8 @@ jobs:
           node-version: ${{ inputs.node-version }}
           token: ${{ inputs.github-token && github.token || '' }}
 
-  # Comes before the pull request, since GitHub starts no checks on one opened
-  # with the workflow token
+  # Comes before the pull request, since GitHub holds the checks of one opened with
+  # the workflow token until someone approves them
   trial:
     name: Trial
     needs: generate

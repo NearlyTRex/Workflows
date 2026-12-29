@@ -36,7 +36,8 @@ so one pin fixes the whole chain. The actions are:
 | `android` | The runner's NDK set up for one ABI and API level, or another NDK installed, with a CMake toolchain file, for `cpp-build`'s `android-abi` |
 | `apple` | A macOS runner's Xcode, and the oldest macOS or iOS its builds run on, with a CMake toolchain file for iOS, for `cpp-build`'s `xcode-version`, `macos-deployment-target` and `ios-sdk` |
 | `msvc` | A Visual Studio Developer Command Prompt's environment for every later step, for `cpp-build`'s `msvc` and `msvc-uwp` |
-| `build-target` | Fails when `cpp-build`'s inputs name an unknown target, two images, or one the runner can't build for |
+| `build-image` | Looks up the pinned image `cpp-build`'s `devkitpro`, `linux-image` or `classic-mac` names, and fails on an unknown name or two images |
+| `build-target` | Fails when `cpp-build`'s inputs name a target the runner can't build for |
 | `install-packages` | Packages from apt on Linux, with or without sudo, or Homebrew on macOS |
 | `inno-setup` | Installs Inno Setup and compiles an installer script, for `inno-setup` |
 | `python-install` | Installs a Python project and its test requirements, from the lock when there is one, for `python-ci` and `update-trial` |
@@ -63,8 +64,8 @@ so one pin fixes the whole chain. The actions are:
 | `python-build` | Builds the sdist and wheel without isolation, from the repo's hash-locked build backend, for `python-build` |
 | `pypi-publish` | Exchanges the job's OIDC token at PyPI and uploads the `python-build` artifact with hash-locked twine; a step in the caller's own job, never a reusable workflow |
 
-Every third-party action, tool and image is pinned by hash or digest. Dependabot updates all of
-them weekly, 7 days behind upstream.
+Every third-party action, tool and image is pinned by hash or digest. Dependabot updates
+nearly all of them weekly, 7 days behind upstream, and `self-tool-versions.yml` the rest.
 
 ## Working on this repo
 
@@ -123,15 +124,21 @@ Logic lives in scripts under `actions/`, called from the workflows, rather than 
 so it has tests: Python under the 100% gate, and `analyze.ps1` through pytest. The PowerShell
 tests are skipped on a machine without `pwsh`, but always run in CI.
 
+`actions/shared` holds modules the actions' scripts load, and is no action itself. `download.py` is
+how the CMake, LLVM, OpenOrbis and ccache installers download: it tries again, up to three times,
+after a server error, a timeout or a dropped connection, and raises anything else at once.
+
 A script is Python unless it must run where Python may not be, such as inside a tool's container.
 The shell coverage and sandbox plugins, and their corpus and shfmt cross-check, live in
 [TestRex](https://github.com/NearlyTRex/TestRex).
 
-Dependabot has no Chocolatey ecosystem, and can't see the OpenOrbis release `actions/openorbis`
-pins or the devkitPro, `linux-image` and Retro68 images `cpp-build.yml` names inside an
-expression, so `self-tool-versions.yml` checks them every week, and fails with the version or
-digest to move to when a newer one is out. The `linux-image` and Retro68 tags are rebuilt in
-place, so a new digest counts once it is 7 days old, as Dependabot's cooldown does.
+Dependabot can't track ccache's Windows build, Inno Setup from Chocolatey, the OpenOrbis SDK or the
+images behind `cpp-build`'s `devkitpro`, `linux-image` and `classic-mac`, so they are all pinned in
+`actions/shared/tool-versions.json`. `self-tool-versions.yml` runs
+[`update_tool_versions.py`](../scripts/update_tool_versions.py) every week, which moves each to its
+newest release at least 7 days old and opens a pull request. Choose **Approve workflows to run** on
+it before merging: Self CI builds with each of the tools. The pins are not in the workflow files
+because GitHub doesn't let a workflow's token push changes to those.
 
 actionlint doesn't understand `$/` yet, so the `actionlint` action leaves those uses out; zizmor
 does understand it.

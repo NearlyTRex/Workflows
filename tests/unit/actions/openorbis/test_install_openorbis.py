@@ -2,6 +2,7 @@
 
 import hashlib
 import io
+import json
 import tarfile
 
 import pytest
@@ -54,9 +55,11 @@ def run(tmp_path, monkeypatch, version="0.5.4", pinned=None, libssl=None, **layo
     """main() against a fake release and libssl; its status, the files it wrote and the URLs it fetched."""
     bodies = {"https://example.test/oo.tar.gz": archive(**layout), "http://example.test/libssl.deb": libssl or deb()}
     digests = {url: hashlib.sha256(body).hexdigest() for url, body in bodies.items()}
-    monkeypatch.setitem(install_openorbis.RELEASES, "0.5.4", install_openorbis.Release(
-        "https://example.test/oo.tar.gz", pinned or digests["https://example.test/oo.tar.gz"], "18"))
-    monkeypatch.setattr(install_openorbis, "LIBSSL", install_openorbis.Download(
+    pins = tmp_path / "pins.json"
+    pins.write_text(json.dumps({"openorbis": {"0.5.4": {
+        "url": "https://example.test/oo.tar.gz", "sha256": pinned or digests["https://example.test/oo.tar.gz"], "llvm": "18"}}}))
+    monkeypatch.setattr(install_openorbis, "PINS", pins)
+    monkeypatch.setattr(install_openorbis, "LIBSSL", install_openorbis.downloads.Pinned(
         "http://example.test/libssl.deb", digests["http://example.test/libssl.deb"]))
     fetched = []
 
@@ -185,17 +188,10 @@ def test_an_archive_without_the_runtime_fails(tmp_path, monkeypatch, capsys):
     assert "is not an OpenOrbis SDK" in capsys.readouterr().out
 
 
-def test_download_saves_the_body_in_chunks_and_hashes_it(tmp_path, monkeypatch):
-    body = b"x" * ((1 << 20) + 5)
-    opened = []
-
-    def urlopen(request, timeout):
-        opened.append((request.full_url, request.get_header("User-agent"), timeout))
-        return io.BytesIO(body)
-
-    monkeypatch.setattr(install_openorbis.urllib.request, "urlopen", urlopen)
-    target = tmp_path / "download"
-    assert install_openorbis.download("https://example.test/oo", target) == hashlib.sha256(body).hexdigest()
-    assert target.read_bytes() == body
-    # archive.ubuntu.com refuses urllib's own user agent.
-    assert opened == [("https://example.test/oo", "workflows-openorbis/1.0", 60)]
+def test_downloads_name_a_user_agent(tmp_path, monkeypatch):
+    # archive.ubuntu.com refuses urllib's own.
+    saved = []
+    monkeypatch.setattr(install_openorbis.downloads, "save", lambda *args, **kwargs: saved.append((args, kwargs)) or "abc")
+    assert install_openorbis.download("https://example.test/oo", tmp_path) == "abc"
+    assert saved == [(("https://example.test/oo", tmp_path),
+                      {"headers": {"User-Agent": "workflows-openorbis/1.0"}, "timeout": 60})]

@@ -6,7 +6,7 @@
 | `publish-dependencies.yml` | `package`, `runs-on` (ubuntu-latest) | `packages: write` |
 | `prune-caches.yml` | `runs-on` (ubuntu-latest), `dry-run` (false) | `actions: write`, `pull-requests: read` |
 | `windows-test.yml` | `artifact`, `runs-on` (windows-latest), `page-heap` (true), `timeout` (300), `timeout-minutes` (30) | `contents: read` |
-| `inno-setup.yml` | `runs-on` (windows-latest), `script`, `version`, `version-define` (AppVersion), `output-dir` (dist), `smoke-test`, `artifact`, `inno-setup-version` (6.7.1) | `contents: read` |
+| `inno-setup.yml` | `runs-on` (windows-latest), `script`, `version`, `version-define` (AppVersion), `output-dir` (dist), `smoke-test`, `artifact`, `inno-setup-version` (the one pinned here) | `contents: read` |
 
 ## `cpp-build`
 
