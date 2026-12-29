@@ -92,9 +92,10 @@ def test_the_guard_compares_with_main(planned):
 def test_python_tests_run_as_in_ci(planned):
     gates, _, wanted = planned([calling("python-ci", **{
         "working-directory": "app", "node-version": "24", "coverage-fail-under": 90, "shell-coverage-source": "bin",
-        "shell-coverage-fail-under": "100", "js-coverage-source": "web", "mutation-source": "src lib", "commands": "sudo x"})])
-    assert list(gates) == ["Ruff", "Commands", "Tests", "Mutation"]
-    assert gates["Commands"].missing
+        "shell-coverage-fail-under": "100", "js-coverage-source": "web", "mutation-source": "src lib", "commands": "sudo x",
+        "integration-command": "pytest tests/integration"})])
+    assert list(gates) == ["Ruff", "Commands", "Tests", "Integration", "Mutation"]
+    assert gates["Commands"].missing and gates["Integration"].missing
     assert gates["Tests"].command == ("/project/python", str(gate_plan.LIBRARY_ROOT / "actions/coverage/run_coverage.py"))
     assert gates["Tests"].directory == "app"
     assert {gates["Tests"].programs, gates["Mutation"].programs} == {"/project"}

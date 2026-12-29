@@ -6,7 +6,8 @@ name: Python CI
 # shell-coverage-source, the bash scripts the tests run are measured too, and
 # with node-version and js-coverage-source, the JavaScript ones. With
 # mutation-source, a pull request's changed lines are also broken one at a time,
-# and the tests must notice.
+# and the tests must notice. With integration-command, tests that need real
+# programs, such as containers, run in a job of their own, outside the coverage gate.
 on:
   workflow_call:
     inputs:
@@ -106,6 +107,21 @@ on:
         description: When to stop breaking new lines; what is left out is counted, not failed
         type: string
         default: "10"
+      integration-command:
+        description: >-
+          Tests that need real programs, such as containers, run with bash in a job of their own beside the
+          others and not measured for coverage. Empty leaves the job out
+        type: string
+        default: ""
+      integration-paths:
+        description: >-
+          Run integration-command only when a pull request or push changed something here: files, directories
+          or git pathspecs from the repo root, separated by spaces or newlines. Empty always runs it
+        type: string
+        default: ""
+      integration-timeout-minutes:
+        type: number
+        default: 20
 
 permissions: {}
 
@@ -217,3 +233,46 @@ jobs:
           allowed: ${{ inputs.mutation-allowed }}
           minutes: ${{ inputs.mutation-minutes }}
           working-directory: ${{ inputs.working-directory }}
+
+  integration:
+    name: Integration
+    if: inputs.integration-command != ''
+    runs-on: ${{ inputs.runs-on }}
+    timeout-minutes: ${{ inputs.integration-timeout-minutes }}
+    permissions:
+      contents: read
+    steps:
+      # changed-paths compares a pull request's merge commit with its first parent
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+
+      - id: paths
+        if: inputs.integration-paths != ''
+        uses: $/actions/changed-paths
+        with:
+          paths: ${{ inputs.integration-paths }}
+
+      - if: steps.paths.outputs.changed != 'false'
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ inputs.python-version }}
+          cache: pip
+          cache-dependency-path: |
+            ${{ inputs.working-directory }}/pyproject.toml
+            ${{ inputs.working-directory }}/requirements*.txt
+
+      - name: Install
+        if: steps.paths.outputs.changed != 'false'
+        uses: $/actions/python-install
+        with:
+          lock-file: ${{ inputs.lock-file }}
+          working-directory: ${{ inputs.working-directory }}
+
+      - name: Integration tests
+        if: steps.paths.outputs.changed != 'false'
+        working-directory: ${{ inputs.working-directory }}
+        env:
+          INTEGRATION_COMMAND: ${{ inputs.integration-command }}
+        run: bash -euo pipefail -c "$INTEGRATION_COMMAND"

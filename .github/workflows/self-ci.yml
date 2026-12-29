@@ -53,6 +53,12 @@ jobs:
       shell-coverage-source: scripts
       shell-coverage-branch: true
       shell-sandbox: true
+      # The fixture is installed, and this runs where it is
+      integration-command: python -c "import fixture_app" && test -f scripts/install.sh
+      integration-paths: |
+        .github/workflows/
+        actions/
+        tests/fixtures/python-app/
 
   # A Node project with no Python package: its node --test file must run every
   # statement and arm of greet.js, and eslint must find nothing.
