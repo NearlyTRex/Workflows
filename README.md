@@ -41,14 +41,14 @@ page lists the inputs, their defaults and the permissions.
 | [Lint](docs/lint.md) | `lint` | shellcheck, rumdl, yamllint, actionlint, PSScriptAnalyzer, clang-format, and JSON and TOML parsing |
 | [Gates](docs/gates.md) | `checks-passed`, `gate-guard` | One check a ruleset can require for a whole workflow, and a guard against loosening a quality gate instead of meeting it; mutation testing of changed lines; and one command that runs a repo's gates before a push |
 | [Security](docs/security.md) | `security`, `codeql`, `dependency-review`, `container-scan` | zizmor, gitleaks, pip-audit, tracked credential files, CodeQL, and image scans |
-| [C and C++](docs/cpp.md) | `cpp-build`, `windows-test`, `inno-setup` | Builds on any runner with MSVC, LLVM, ccache, clang-tidy and Cppcheck; Windows tests under page heap; installers |
+| [C and C++](docs/cpp.md) | `cpp-build`, `publish-dependencies`, `prune-caches`, `windows-test`, `inno-setup` | Builds on any runner with MSVC, LLVM, ccache, clang-tidy and Cppcheck; dependencies kept as packages and caches kept small, for many targets; Windows tests under page heap; installers |
 | [PS4 homebrew](docs/homebrew/ps4.md) | `cpp-build` with `openorbis-version` | The OpenOrbis SDK, a CMake toolchain, and `eboot.bin`, `.prx` and `.pkg` helpers |
 | [Switch homebrew](docs/homebrew/switch.md) | `cpp-build` with `devkitpro: switch` | devkitPro's devkitA64 image, with libnx, the portlibs and the Switch tools |
 | [Xbox homebrew](docs/homebrew/xbox.md) | `cpp-build` with `msvc-uwp` | MSVC for UWP apps in Dev Mode, and `ci-msix` to package and sign them |
 | [Classic Mac homebrew](docs/homebrew/classic-mac.md) | `cpp-build` with `classic-mac` | Retro68's image: GCC for 68k and PowerPC Mac OS, Carbon included |
 | [Android and iOS](docs/mobile.md) | `cpp-build` with `android-abi` or `ios-sdk` | The NDK or Xcode with a CMake toolchain, and `ci-apk` to package and sign a native app |
 | [Compose](docs/compose.md) | `compose-test` | Starts a Compose stack, waits for it to be healthy, and tests it |
-| [Releases](docs/releases.md) | `prepare-release`, `release-check`, `release`, `attest` | Version bumps by pull request, tagging, assets, checksums and provenance |
+| [Releases](docs/releases.md) | `prepare-release`, `release-check`, `release`, `nightly-check`, `nightly-release`, `attest` | Version bumps by pull request, tagging, assets, checksums and provenance; a nightly prerelease of the newest changes |
 | [Automation](docs/automation.md) | `scheduled-update`, `license-year`, `pages` | Pull requests for regenerated data and the license year; a static site published with GitHub Pages |
 
 [Development](docs/development.md) covers how the workflows and actions fit together, and working

@@ -5,10 +5,16 @@ description: >-
   then evicted entries as it went, so the next run recompiles them. See
   ccache_stats.py. Linux, macOS and Windows runners, as ccache is.
 
+outputs:
+  changed:
+    description: '"false" when nearly every compile hit, so the cache needs no saving'
+    value: ${{ steps.stats.outputs.changed }}
+
 runs:
   using: composite
   steps:
-    - shell: bash
+    - id: stats
+      shell: bash
       env:
         SCRIPT: ${{ github.action_path }}/ccache_stats.py
       # The runner's own Python. On Windows python3 can be the Microsoft Store stub.

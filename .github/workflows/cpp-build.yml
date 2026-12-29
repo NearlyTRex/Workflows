@@ -56,6 +56,13 @@ on:
           request is merged onto, which the checks of changed code compare with
         type: number
         default: 2
+      sparse-checkout:
+        description: >-
+          Newline-separated .gitignore-style patterns of the files to check out, such as /cmake/,
+          or /* and then !/docs/; the rest is never downloaded, which saves minutes in a large
+          repository. cache-key-files must be among them. Empty checks out everything
+        type: string
+        default: ""
       local-tag:
         description: >-
           Tag the checked-out commit with this, locally and never pushed, before building. For a
@@ -169,6 +176,21 @@ on:
           build of one preset). Defaults to the artifact name.
         type: string
         default: ""
+      dependency-package:
+        description: >-
+          Keep cache-paths in this GitHub package, under the repository's owner, instead of the
+          cache: a package is never evicted and doesn't count towards the cache limit. A build
+          that finds none makes them as usual, and on the default branch hands them to
+          publish-dependencies.yml, which must run after it. The package must be public
+        type: string
+        default: ""
+      save-caches:
+        description: >-
+          Save caches as well as restoring them. False for pull requests costs no cache space, as
+          they restore the default branch's, but each push then recompiles all the pull request
+          has changed so far
+        type: boolean
+        default: true
       rolling-cache-paths:
         description: >-
           Newline-separated paths saved after every run that isn't cancelled and restored from the
@@ -286,6 +308,8 @@ jobs:
           persist-credentials: false
           submodules: ${{ inputs.submodules }}
           fetch-depth: ${{ inputs.fetch-depth }}
+          sparse-checkout: ${{ inputs.sparse-checkout }}
+          sparse-checkout-cone-mode: false
 
       # A container job runs as root over a checkout the runner's user owns, and
       # checkout trusts it only for its own steps, so every later git command
@@ -353,9 +377,19 @@ jobs:
         with:
           version: ${{ inputs.openorbis-version }}
 
-      - name: Cache
-        if: inputs.cache-paths != ''
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Restore the dependency package
+        id: package
+        if: inputs.dependency-package != ''
+        uses: $/actions/dependency-package
+        with:
+          command: restore
+          package: ${{ inputs.dependency-package }}
+          key: cpp-build-${{ runner.os }}-${{ inputs.cache-key || inputs.artifact }}-${{ hashFiles(inputs.cache-key-files || 'CMakeLists.txt') }}
+
+      - name: Restore cache
+        id: cache
+        if: inputs.cache-paths != '' && steps.package.outputs.hit != 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ inputs.cache-paths }}
           key: cpp-build-${{ runner.os }}-${{ inputs.cache-key || inputs.artifact }}-${{ hashFiles(inputs.cache-key-files || 'CMakeLists.txt') }}
@@ -409,15 +443,19 @@ jobs:
       # not use precompiled header"; it also warns when ccache-max-size is too
       # small for the build.
       - name: ccache statistics
+        id: ccache-stats
         if: always() && steps.ccache.outcome == 'success'
         uses: $/actions/ccache-stats
 
       # After a failed or cancelled build too: whatever did compile is worth
       # keeping. The run started from the newest cache and only added to it, so
       # what it saves is never less than it restored; and a job whose cold build
-      # outlasts timeout-minutes would otherwise start cold every time.
+      # outlasts timeout-minutes would otherwise start cold every time. Not when
+      # nearly everything hit: the cache it restored is as good, and still there.
       - name: Save ccache
-        if: always() && steps.ccache.outcome == 'success'
+        if: >-
+          always() && inputs.save-caches && steps.ccache.outcome == 'success' &&
+          steps.ccache-stats.outputs.changed != 'false'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/ccache
@@ -433,7 +471,7 @@ jobs:
       # As the ccache: ci-clang-tidy prunes its --cache-dir only once every
       # file has run, so a cancelled run's directory still holds all it restored.
       - name: Save rolling cache
-        if: always() && steps.rolling.outcome == 'success'
+        if: always() && inputs.save-caches && steps.rolling.outcome == 'success'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ inputs.rolling-cache-paths }}
@@ -447,6 +485,43 @@ jobs:
         with:
           floors: ${{ inputs.os-floors }}
           paths: ${{ inputs.os-floor-paths || inputs.artifact-path }}
+
+      # Only once everything passed, so half-made dependencies are never kept,
+      # and under the key from before the build, which may have added files that
+      # cache-key-files matches. The default branch fills the package instead.
+      - name: Save cache
+        if: >-
+          inputs.save-caches && steps.cache.outcome == 'success' && steps.cache.outputs.cache-hit != 'true' &&
+          (inputs.dependency-package == '' || github.ref_name != github.event.repository.default_branch)
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ inputs.cache-paths }}
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+
+      # For publish-dependencies.yml, the only one that may write packages. Only
+      # on the default branch: what is published there, every build uses.
+      - name: Pack the dependencies
+        id: pack
+        if: >-
+          inputs.dependency-package != '' && steps.package.outputs.hit != 'true' &&
+          github.event_name != 'pull_request' && github.ref_name == github.event.repository.default_branch
+        uses: $/actions/dependency-package
+        with:
+          command: pack
+          package: ${{ inputs.dependency-package }}
+          tag: ${{ steps.package.outputs.tag }}
+          paths: ${{ inputs.cache-paths }}
+          directory: ${{ runner.temp }}/dependency-package
+
+      - name: Upload the dependencies
+        if: steps.pack.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dependency-package-${{ steps.package.outputs.tag }}
+          path: ${{ runner.temp }}/dependency-package/${{ steps.package.outputs.tag }}.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
 
       - if: inputs.artifact != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

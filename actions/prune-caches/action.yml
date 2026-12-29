@@ -1,0 +1,24 @@
+name: Prune caches
+description: >-
+  Deletes the caches cpp-build no longer needs: superseded ones, and those of
+  closed pull requests. See prune_caches.py.
+
+inputs:
+  token:
+    description: A token that may write actions and read pull requests
+    required: true
+  dry-run:
+    description: '"true" to list the caches without deleting them'
+    required: false
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        SCRIPT: ${{ github.action_path }}/prune_caches.py
+        REPO: ${{ github.repository }}
+        GH_TOKEN: ${{ inputs.token }}
+        DRY_RUN: ${{ inputs.dry-run }}
+      run: python3 "$SCRIPT"

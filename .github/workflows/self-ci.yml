@@ -199,7 +199,9 @@ jobs:
 
   # The fixture built for an old glibc: in linux-image's Ubuntu 22.04, with a
   # newer LLVM first on PATH and a newer CMake than the image's, then packaged
-  # and held to glibc 2.35 from inside the archive.
+  # and held to glibc 2.35 from inside the archive. Only the fixture is checked
+  # out. Its stand-in for a dependency is made only when it wasn't restored, from
+  # the package once publish-dependencies has published one.
   cpp-old-glibc:
     name: C++ (Ubuntu 22.04 image)
     uses: $/.github/workflows/cpp-build.yml
@@ -214,6 +216,10 @@ jobs:
       apt-packages: ninja-build g++-12
       ccache: true
       cache-key: fixture-cpp-old-glibc
+      sparse-checkout: /tests/fixtures/cpp-app/
+      cache-paths: build/deps
+      cache-key-files: tests/fixtures/cpp-app/CMakeLists.txt
+      dependency-package: workflows-fixture-dependencies
       # The container runs as root over a checkout the runner owns, so git works
       # here, and in the build after it, only if the job trusts the workspace.
       local-tag: v0.0.0-self-test
@@ -221,6 +227,8 @@ jobs:
         test "$(git describe --tags --exact-match)" = v0.0.0-self-test
         test "$(cmake --version | head -n 1)" = "cmake version 3.28.3"
         clang++ --version | grep -q "clang version 18"
+        test ! -e docs
+        test -e build/deps/built || { mkdir -p build/deps && date > build/deps/built; }
         ci-phase Configure cmake -S tests/fixtures/cpp-app -B build -G Ninja -DCMAKE_CXX_COMPILER=clang++
         ci-phase Build cmake --build build
       test-command: |
@@ -228,6 +236,17 @@ jobs:
         tar -czf build/fixture.tar.gz -C build fixture_test
       os-floors: glibc:2.35
       os-floor-paths: build/fixture.tar.gz
+
+  # Publishes that stand-in on main, where cpp-build packs it when there is no
+  # package for it yet; skipped everywhere else.
+  publish-dependencies:
+    name: Dependencies
+    needs: cpp-old-glibc
+    uses: $/.github/workflows/publish-dependencies.yml
+    permissions:
+      packages: write
+    with:
+      package: workflows-fixture-dependencies
 
   # The fixture built with clang-cl from LLVM's own Windows archive, which must
   # come ahead of the image's LLVM and anything the MSVC setup put on PATH, and
@@ -449,6 +468,28 @@ jobs:
       notes-file: tests/fixtures/release-notes.md
       dry-run: true
 
+  # The nightly likewise: whether one is due, which it always is here, and then
+  # everything short of publishing it.
+  nightly-check:
+    name: Nightly check
+    uses: $/.github/workflows/nightly-check.yml
+    permissions:
+      contents: read
+
+  nightly-dry-run:
+    name: Nightly (dry run)
+    needs: [cpp, nightly-check]
+    if: needs.nightly-check.outputs.pending == 'true'
+    uses: $/.github/workflows/nightly-release.yml
+    permissions:
+      contents: write # nightly-release.yml's job declares it; a dry run writes nothing
+    with:
+      title: Workflows
+      assets: fixture-cpp-*
+      checksums: true
+      notes-file: tests/fixtures/release-notes.md
+      dry-run: true
+
   # The one check the ruleset requires, tested on this workflow. It names its file
   # because self-release.yml calls this one, and the run is then that workflow's.
   passed:
@@ -464,6 +505,7 @@ jobs:
       - installer
       - cpp
       - cpp-old-glibc
+      - publish-dependencies
       - cpp-windows-llvm
       - cpp-macos-floor
       - ps4
@@ -474,6 +516,8 @@ jobs:
       - windows-test
       - attest
       - release-dry-run
+      - nightly-check
+      - nightly-dry-run
     if: always()
     uses: $/.github/workflows/checks-passed.yml
     permissions:

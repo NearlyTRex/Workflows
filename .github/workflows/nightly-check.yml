@@ -1,0 +1,46 @@
+name: Nightly Check
+
+# Reports whether this commit still needs a nightly, so a scheduled workflow
+# builds nothing on a day without changes:
+#
+#   check:   uses nightly-check.yml
+#   build:   needs: check, if: needs.check.outputs.pending == 'true'
+#   nightly: needs: build, uses nightly-release.yml with assets
+on:
+  workflow_call:
+    inputs:
+      runs-on:
+        description: The runner label; a versioned one, such as ubuntu-24.04, keeps the job on one image
+        type: string
+        default: ubuntu-latest
+      tag:
+        description: The nightly's tag, as nightly-release.yml is given it
+        type: string
+        default: nightly
+      force:
+        description: Report it pending even when there is a nightly of this commit
+        type: boolean
+        default: false
+    outputs:
+      pending:
+        description: '"true" when the nightly is of another commit, or there is none'
+        value: ${{ jobs.check.outputs.pending }}
+
+permissions: {}
+
+jobs:
+  check:
+    name: Check
+    runs-on: ${{ inputs.runs-on }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      pending: ${{ steps.check.outputs.pending }}
+    steps:
+      - id: check
+        uses: $/actions/nightly-release
+        with:
+          command: check
+          tag: ${{ inputs.tag }}
+          force: ${{ inputs.force }}

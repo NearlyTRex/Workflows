@@ -1,0 +1,76 @@
+name: Nightly Release
+
+# Replaces one prerelease, whose tag moves, with this run's builds, so the
+# newest changes can be downloaded without a versioned release. The one before
+# it stays until every file is uploaded.
+on:
+  workflow_call:
+    inputs:
+      runs-on:
+        description: The runner label; a versioned one, such as ubuntu-24.04, keeps the job on one image
+        type: string
+        default: ubuntu-latest
+      tag:
+        description: The tag that moves to each nightly's commit; never one a versioned release uses
+        type: string
+        default: nightly
+      title:
+        description: Release title prefix; defaults to the repository name
+        type: string
+        default: ""
+      assets:
+        description: Artifact name pattern from earlier jobs in this run to attach
+        type: string
+        required: true
+      checksums:
+        description: Also attach SHA256SUMS.txt covering the assets, so downloads can be verified
+        type: boolean
+        default: false
+      notes-file:
+        description: >-
+          Markdown file placed below the commit and the link to its changes.
+          {tag}, {version}, which is also the tag, {commit} and {repository} in it are replaced.
+        type: string
+        default: ""
+      dry-run:
+        description: Do everything except publish, and print the command instead
+        type: boolean
+        default: false
+
+permissions: {}
+
+# As in release.yml, dry runs can't displace a real one that is waiting.
+concurrency:
+  group: nightly-${{ github.repository }}-${{ inputs.tag }}${{ inputs.dry-run && '-dry-run' || '' }}
+  cancel-in-progress: false
+
+jobs:
+  nightly:
+    name: Nightly
+    runs-on: ${{ inputs.runs-on }}
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: inputs.notes-file != ''
+        with:
+          persist-credentials: false
+          sparse-checkout: ${{ inputs.notes-file }}
+          sparse-checkout-cone-mode: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: ${{ inputs.assets }}
+          path: ${{ runner.temp }}/nightly-assets
+          merge-multiple: true
+
+      - uses: $/actions/nightly-release
+        with:
+          command: publish
+          tag: ${{ inputs.tag }}
+          title: ${{ inputs.title || github.event.repository.name }}
+          assets-dir: ${{ runner.temp }}/nightly-assets
+          checksums: ${{ inputs.checksums }}
+          notes-file: ${{ inputs.notes-file }}
+          dry-run: ${{ inputs.dry-run }}

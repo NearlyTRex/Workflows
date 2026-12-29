@@ -2,7 +2,9 @@
 
 | Workflow | Inputs (defaults) | Caller grants |
 |---|---|---|
-| `cpp-build.yml` | `build-command`, `runs-on` (ubuntu-latest), `container`, `submodules` (false), `fetch-depth` (2), `local-tag`, `apt-packages`, `brew-packages`, `msvc` (false), `msvc-arch` (x64), `msvc-uwp` (false), `llvm-version`, `llvm-on-path` (false), `cmake-version`, `macos-deployment-target`, `android-abi`, `android-api` (24), `android-ndk-version`, `ios-sdk`, `ios-deployment-target` (15.0), `xcode-version`, `openorbis-version`, `devkitpro`, `linux-image`, `classic-mac` (false), `cache-paths`, `cache-key-files`, `cache-key`, `rolling-cache-paths`, `ccache` (false), `ccache-wrappers` (false), `ccache-max-size` (500M), `ccache-sloppiness` (PCH-friendly), `parallel` (true), `timeout-minutes` (90), `test-command`, `artifact`, `artifact-path`, `os-floors`, `os-floor-paths` (artifact-path) | `contents: read` |
+| `cpp-build.yml` | `build-command`, `runs-on` (ubuntu-latest), `container`, `submodules` (false), `fetch-depth` (2), `sparse-checkout`, `local-tag`, `apt-packages`, `brew-packages`, `msvc` (false), `msvc-arch` (x64), `msvc-uwp` (false), `llvm-version`, `llvm-on-path` (false), `cmake-version`, `macos-deployment-target`, `android-abi`, `android-api` (24), `android-ndk-version`, `ios-sdk`, `ios-deployment-target` (15.0), `xcode-version`, `openorbis-version`, `devkitpro`, `linux-image`, `classic-mac` (false), `cache-paths`, `cache-key-files`, `cache-key`, `dependency-package`, `save-caches` (true), `rolling-cache-paths`, `ccache` (false), `ccache-wrappers` (false), `ccache-max-size` (500M), `ccache-sloppiness` (PCH-friendly), `parallel` (true), `timeout-minutes` (90), `test-command`, `artifact`, `artifact-path`, `os-floors`, `os-floor-paths` (artifact-path) | `contents: read` |
+| `publish-dependencies.yml` | `package`, `runs-on` (ubuntu-latest) | `packages: write` |
+| `prune-caches.yml` | `runs-on` (ubuntu-latest), `dry-run` (false) | `actions: write`, `pull-requests: read` |
 | `windows-test.yml` | `artifact`, `runs-on` (windows-latest), `page-heap` (true), `timeout` (300), `timeout-minutes` (30) | `contents: read` |
 | `inno-setup.yml` | `runs-on` (windows-latest), `script`, `version`, `version-define` (AppVersion), `output-dir` (dist), `smoke-test`, `artifact`, `inno-setup-version` (6.7.1) | `contents: read` |
 
@@ -46,7 +48,8 @@ Windows, where plain `make` would otherwise run one job at a time.
 With `ccache: true` on Linux, macOS and Windows runners, it also installs ccache and routes CMake's
 compilers through it with CMake's launcher setting, so a build only recompiles what changed
 since the last run. Each run saves its ccache under a new key and the next restores the newest
-one, so the cache follows the code, and the hit rate is printed after the build. A failed or
+one, so the cache follows the code, and the hit rate is printed after the build. A run where
+under 1% of the compiles missed saves nothing, as what it restored is as good. A failed or
 cancelled run saves too: it started from the newest cache and only added to it, and a job whose
 cold build outlasts `timeout-minutes` gets further each run instead of starting cold every time.
 
@@ -84,6 +87,51 @@ every file that includes it misses. The stats list any calls still uncacheable, 
 every run, and the newest restored. `cache-paths` is restored only while
 `cache-key-files` are unchanged and saved only by a passing run, so it suits fetched
 dependencies; `rolling-cache-paths` suits caches that follow the code.
+
+### Many targets
+
+GitHub keeps 10 GB of caches for a repo and evicts the least recently used, so with many targets
+the ones built least often, such as a release's, start cold every time. These keep a repo under it:
+
+- **`sparse-checkout`** downloads only the files the build needs. In a large repo that saves
+  minutes in every job. It takes `.gitignore`-style patterns, one a line.
+- **`dependency-package`** keeps `cache-paths` in a GitHub package instead. Public packages are free,
+  never evicted, and don't count towards the 10 GB. Give each target its own `cache-key`.
+- **`prune-caches.yml`** deletes every cache of `cpp-build`'s but the newest of each name on each
+  branch, and those of closed pull requests. Run it from a workflow of its own, on a `schedule`.
+- **`save-caches: ${{ github.event_name != 'pull_request' }}`** makes pull requests use the default
+  branch's caches without saving their own. Each push then recompiles all the pull request changed.
+
+```yaml
+build:
+  uses: NearlyTRex/Workflows/.github/workflows/cpp-build.yml@<sha> # vX
+  permissions:
+    contents: read
+  with:
+    sparse-checkout: |
+      /*
+      !/docs/
+    cache-key: switch
+    cache-paths: build/_deps
+    cache-key-files: cmake/deps.cmake
+    dependency-package: myapp-dependencies
+    build-command: ./build.sh
+
+publish-dependencies:
+  needs: build
+  uses: NearlyTRex/Workflows/.github/workflows/publish-dependencies.yml@<sha> # vX
+  permissions:
+    packages: write
+  with:
+    package: myapp-dependencies
+```
+
+When `cache-key-files` change, the first build on the default branch makes the dependencies and
+`publish-dependencies` publishes them; it is skipped on other branches. A build that finds no
+package falls back to the cache, then to making them, so nothing waits for one. GitHub makes a new
+package private: open it from your profile's **Packages** tab once and, under **Package settings**,
+change its visibility to public. Anyone can then download it, so keep secrets and anything you
+can't redistribute out of `cache-paths`.
 
 The build and test commands also have these commands on `PATH` (Linux and macOS; `ci-phase` on
 Windows too, `ci-msix`, described on the [Xbox](homebrew/xbox.md#ci-msix) page, on Windows only,
