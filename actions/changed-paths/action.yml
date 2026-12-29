@@ -1,0 +1,32 @@
+name: Changed paths
+description: >-
+  Says whether a pull request or a push changed anything under some paths, so a
+  job can be skipped when it did not. Needs a checkout with fetch-depth 2. See
+  changed_paths.py.
+
+inputs:
+  paths:
+    description: Files, directories or git pathspecs, separated by spaces or newlines
+    required: true
+  token:
+    description: Reads the commit before a push, in a private repository
+    required: false
+    default: ${{ github.token }}
+
+outputs:
+  changed:
+    description: '"true" when anything under paths changed, or when there is nothing to compare with'
+    value: ${{ steps.compare.outputs.changed }}
+
+runs:
+  using: composite
+  steps:
+    - id: compare
+      shell: bash
+      env:
+        SCRIPT: ${{ github.action_path }}/changed_paths.py
+        PATHS: ${{ inputs.paths }}
+        EVENT: ${{ github.event_name }}
+        BEFORE: ${{ github.event.before }}
+        TOKEN: ${{ inputs.token }}
+      run: python3 "$SCRIPT"

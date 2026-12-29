@@ -490,6 +490,18 @@ jobs:
       notes-file: tests/fixtures/release-notes.md
       dry-run: true
 
+  # Whether the action itself changed: what it answers varies, that it answers is
+  # what this checks.
+  changed-paths:
+    name: Changed paths
+    uses: $/.github/workflows/changed-paths.yml
+    permissions:
+      contents: read
+    with:
+      paths: |
+        actions/changed-paths/
+        .github/workflows/changed-paths.yml
+
   # The one check the ruleset requires, tested on this workflow. It names its file
   # because self-release.yml calls this one, and the run is then that workflow's.
   passed:
@@ -518,6 +530,7 @@ jobs:
       - release-dry-run
       - nightly-check
       - nightly-dry-run
+      - changed-paths
     if: always()
     uses: $/.github/workflows/checks-passed.yml
     permissions:
