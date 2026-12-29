@@ -153,8 +153,8 @@ and new files count, committed or not.
   this checkout, so keep it on the release the repo pins.
 
 - **Skipped here.** `actionlint`, `gitleaks` and `pwsh` run when they are installed. A job that needs
-  GitHub, such as CodeQL, is named at the end. `python-ci`'s `commands` are never run, since they
-  often install things.
+  GitHub, such as CodeQL, is named at the end. `python-ci`'s `commands` and `integration-command`
+  are never run, since they often install things or start services.
 
 - **A build of its own.** A C++ repo, or any check GitHub runs in a job's own steps, is named in the
   repo's `pyproject.toml`, and runs after the tests:

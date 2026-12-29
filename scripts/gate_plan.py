@@ -201,6 +201,8 @@ def python_gates(repo, inputs, python):
         command = (str(python), str(LIBRARY_ROOT / "actions/coverage/run_coverage.py"))
         env += [("TEST_COMMAND", inputs["test-command"]), ("FAIL_UNDER", inputs["coverage-fail-under"])]
     found.append(Gate("Tests", TESTS, command, directory, tuple(env), programs=programs))
+    if inputs.get("integration-command"):
+        found.append(Gate("Integration", TESTS, missing="its tests may start services or change this machine; GitHub runs them"))
     if inputs.get("mutation-source") and repo.base:
         sources = [f"--source={source}" for source in inputs["mutation-source"].split()]
         found.append(Gate("Mutation", SLOW, (
