@@ -5,8 +5,8 @@
 | `prepare-release.yml` | `runs-on` (ubuntu-latest), `bump`, `version-file`, `tag-prefix` (v) | `contents: write`, `pull-requests: write` |
 | `release-check.yml` | `runs-on` (ubuntu-latest), `version-file`, `tag-prefix` (v). Outputs `version`, `tag`, `pending` | `contents: read` |
 | `release.yml` | `runs-on` (ubuntu-latest), `version-file`, `tag-prefix` (v), `title`, `draft` (false), `assets`, `checksums` (false), `notes-file`, `dry-run` (false) | `contents: write` |
-| `nightly-check.yml` | `runs-on` (ubuntu-latest), `tag` (nightly), `force` (false). Output `pending` | `contents: read` |
-| `nightly-release.yml` | `runs-on` (ubuntu-latest), `tag` (nightly), `title`, `assets`, `checksums` (false), `notes-file`, `dry-run` (false) | `contents: write` |
+| `nightly-check.yml` | `runs-on` (ubuntu-latest), `tag` (nightly), `dated` (false), `force` (false). Output `pending` | `contents: read` |
+| `nightly-release.yml` | `runs-on` (ubuntu-latest), `tag` (nightly), `dated` (false), `title`, `assets`, `checksums` (false), `notes-file`, `dry-run` (false) | `contents: write` |
 | `attest.yml` | `runs-on` (ubuntu-latest), `artifacts` | `id-token: write`, `attestations: write` |
 
 The version file is the only place a version is written: `pyproject.toml`, `package.json`,
@@ -124,6 +124,14 @@ jobs:
 The last nightly stays up until every new file is uploaded, and a versioned release is never
 replaced. Its notes give the commit and link what changed since the latest release.
 
+- **Immutable releases:** pass `dated: true` to both workflows where they are turned on (Settings →
+  General → Releases). GitHub never lets an immutable release's tag be used again, so one moving tag
+  works once and then fails. Each nightly is then tagged with its date, such as `nightly-20260102`,
+  and the ones before it are deleted once it is out.
+- **Nothing to build:** leave `assets` out for a nightly of the source alone. GitHub attaches the
+  source itself.
+- **Python packages:** give `python-build.yml` `version-label: nightly`, so the package is
+  `1.2.3+nightly.20260102` and not taken for the release.
 - **Versions from `git describe`:** match only version tags, as in `git describe --match "v*"`, or
   builds after a nightly are named after its tag.
 - **Watchers:** GitHub notifies people watching the repo's releases of each nightly.

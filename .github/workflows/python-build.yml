@@ -22,6 +22,12 @@ on:
       artifact-name:
         type: string
         default: dist
+      version-label:
+        description: >-
+          Build as X.Y.Z+<label>.YYYYMMDD, such as nightly, so the package is not taken for the
+          release; PyPI refuses such a version
+        type: string
+        default: ""
 
 permissions: {}
 
@@ -45,6 +51,7 @@ jobs:
         with:
           lock-file: ${{ inputs.lock-file }}
           working-directory: ${{ inputs.working-directory }}
+          version-label: ${{ inputs.version-label }}
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

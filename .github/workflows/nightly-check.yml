@@ -17,6 +17,10 @@ on:
         description: The nightly's tag, as nightly-release.yml is given it
         type: string
         default: nightly
+      dated:
+        description: Whether nightly-release.yml is given dated
+        type: boolean
+        default: false
       force:
         description: Report it pending even when there is a nightly of this commit
         type: boolean
@@ -43,4 +47,5 @@ jobs:
         with:
           command: check
           tag: ${{ inputs.tag }}
+          dated: ${{ inputs.dated }}
           force: ${{ inputs.force }}

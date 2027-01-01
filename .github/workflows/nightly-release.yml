@@ -14,14 +14,22 @@ on:
         description: The tag that moves to each nightly's commit; never one a versioned release uses
         type: string
         default: nightly
+      dated:
+        description: >-
+          Give each nightly a tag of its own, such as nightly-20260102, instead of moving one; needed
+          where releases are immutable, since GitHub never lets one's tag be used again
+        type: boolean
+        default: false
       title:
         description: Release title prefix; defaults to the repository name
         type: string
         default: ""
       assets:
-        description: Artifact name pattern from earlier jobs in this run to attach
+        description: >-
+          Artifact name pattern from earlier jobs in this run to attach; empty for a nightly of the
+          source alone, which GitHub attaches itself
         type: string
-        required: true
+        default: ""
       checksums:
         description: Also attach SHA256SUMS.txt covering the assets, so downloads can be verified
         type: boolean
@@ -59,7 +67,8 @@ jobs:
           sparse-checkout: ${{ inputs.notes-file }}
           sparse-checkout-cone-mode: false
 
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - if: inputs.assets != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: ${{ inputs.assets }}
           path: ${{ runner.temp }}/nightly-assets
@@ -69,8 +78,9 @@ jobs:
         with:
           command: publish
           tag: ${{ inputs.tag }}
+          dated: ${{ inputs.dated }}
           title: ${{ inputs.title || github.event.repository.name }}
-          assets-dir: ${{ runner.temp }}/nightly-assets
+          assets-dir: ${{ inputs.assets != '' && format('{0}/nightly-assets', runner.temp) || '' }}
           checksums: ${{ inputs.checksums }}
           notes-file: ${{ inputs.notes-file }}
           dry-run: ${{ inputs.dry-run }}

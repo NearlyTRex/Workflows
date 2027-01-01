@@ -84,6 +84,7 @@ jobs:
     with:
       working-directory: tests/fixtures/python-app
       artifact-name: fixture-dist
+      version-label: nightly
 
   lint:
     name: Lint
@@ -496,6 +497,16 @@ jobs:
       notes-file: tests/fixtures/release-notes.md
       dry-run: true
 
+  # A nightly of the source alone, under a dated tag, as self-nightly.yml makes
+  nightly-source-dry-run:
+    name: Nightly of the source (dry run)
+    uses: $/.github/workflows/nightly-release.yml
+    permissions:
+      contents: write # nightly-release.yml's job declares it; a dry run writes nothing
+    with:
+      dated: true
+      dry-run: true
+
   # Whether the action itself changed: what it answers varies, that it answers is
   # what this checks.
   changed-paths:
@@ -571,6 +582,7 @@ jobs:
       - release-dry-run
       - nightly-check
       - nightly-dry-run
+      - nightly-source-dry-run
       - changed-paths
       - update-generate
       - update-trial

@@ -66,3 +66,19 @@ def test_cli(tmp_path, capsys):
     assert capsys.readouterr().out == "0.1.1\n"
     assert version.main(["bump", str(path), "0.0.1"]) == 1
     assert version.main(["nonsense"]) == 2
+
+
+def test_a_label_is_added_to_the_version(tmp_path, capsys):
+    path = tmp_path / "pyproject.toml"
+    path.write_text('[project]\nname = "x"\nversion = "1.2.3"\n')
+    assert version.main(["label", str(path), "nightly.20260102"]) == 0
+    assert capsys.readouterr().out == "1.2.3+nightly.20260102\n"
+    assert path.read_text() == '[project]\nname = "x"\nversion = "1.2.3+nightly.20260102"\n'
+
+
+@pytest.mark.parametrize("name", ["", "a b", "a..b", "a-1", ".a"])
+def test_a_label_that_makes_no_version_is_refused(tmp_path, name):
+    path = tmp_path / "VERSION"
+    path.write_text("1.2.3")
+    assert version.main(["label", str(path), name]) == 1
+    assert path.read_text() == "1.2.3"
