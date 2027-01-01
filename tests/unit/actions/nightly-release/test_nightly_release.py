@@ -40,6 +40,8 @@ class FakeGitHub:
             return {}
         if path == "releases/latest":
             return self.found(self.latest and {"tag_name": self.latest})
+        if path.startswith("git/matching-refs/tags/"):
+            return [{"ref": f"refs/tags/{tag}", "object": {"sha": sha}} for tag, sha in self.tags.items() if tag.startswith(name)]
         if path.startswith("git/ref/"):
             return self.found(name in self.tags and {"object": {"sha": self.tags[name]}})
         return self.found(self.releases.get(name))
@@ -135,6 +137,64 @@ def test_a_failed_swap_leaves_no_draft(env):
     github.fail = "git/refs -f"
     assert nightly.main(["publish"], env, github) == 1
     assert github.releases == {}
+
+
+def test_a_tag_left_by_a_failed_swap_is_deleted(env):
+    github = published()
+    github.fail = "PATCH"
+    assert nightly.main(["publish"], env, github) == 1
+    assert (github.tags, github.releases) == ({}, {})
+
+
+def test_cleaning_up_after_a_failure_may_fail_too(env, capsys):
+    github = published()
+    github.fail = "r"
+    assert nightly.discard(env, "nightly", "nightly-7-1", github) is None
+    assert "Unable to check for a tag nightly left behind" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(("tags", "pending"), [
+    ({}, "true"),
+    ({"nightly-20260101": "old", "nightly": "newcommit", "nightly-20260102-7-1": "newcommit"}, "true"),
+    ({"nightly-20260101": "newcommit"}, "false"),
+])
+def test_a_dated_nightly_is_pending_unless_one_is_of_this_commit(env, tmp_path, tags, pending):
+    assert nightly.main(["check"], {**env, "DATED": "true"}, FakeGitHub(tags)) == 0
+    assert (tmp_path / "out").read_text() == f"pending={pending}\n"
+
+
+@pytest.mark.parametrize(("before", "tag"), [
+    ([], "nightly-20260102"),
+    (["nightly-20260101"], "nightly-20260102"),
+    (["nightly-20260102"], "nightly-20260102.2"),
+    (["nightly-20260102.2", "nightly-20260101"], "nightly-20260102.3"),
+])
+def test_a_dated_nightly_gets_a_new_tag_and_the_ones_before_it_go(env, tmp_path, before, tag):
+    releases = {name: {"id": number, "prerelease": True} for number, name in enumerate(before, 10)}
+    github = FakeGitHub({**dict.fromkeys(before, "old"), "v1.0.0": "older"}, releases, latest="v1.0.0")
+    assert nightly.main(["publish"], {**env, "DATED": "true"}, github) == 0
+    assert github.tags == {"v1.0.0": "older", tag: "newcommit"}
+    assert list(github.releases) == [tag]
+    assert "App nightly (2026-01-02, newcomm)" in github.releases[tag]["args"]
+
+
+def test_a_failed_dated_nightly_leaves_the_last_one(env):
+    github = FakeGitHub({"nightly-20260101": "old"}, {"nightly-20260101": {"id": 1, "prerelease": True}}, fail="PATCH")
+    assert nightly.main(["publish"], {**env, "DATED": "true"}, github) == 1
+    assert github.tags == {"nightly-20260101": "old"}
+    assert list(github.releases) == ["nightly-20260101"]
+
+
+def test_only_prereleases_and_stray_tags_are_cleaned_up(env):
+    github = FakeGitHub({"nightly-20260101": "old", "nightly-20251231": "older"}, {"nightly-20260101": {"id": 1, "prerelease": False}})
+    assert nightly.main(["publish"], {**env, "DATED": "true"}, github) == 0
+    assert set(github.tags) == {"nightly-20260101", "nightly-20260102"}
+
+
+def test_a_nightly_of_the_source_alone_has_no_files(env, tmp_path):
+    github = published()
+    assert nightly.main(["publish"], {**env, "ASSETS_DIR": "", "CHECKSUMS": "true"}, github) == 0
+    assert github.releases["nightly"]["args"][-1] == str(tmp_path / "nightly-notes.md")
 
 
 def test_a_full_release_is_never_replaced(env, capsys):

@@ -16,6 +16,12 @@ inputs:
   working-directory:
     required: false
     default: "."
+  version-label:
+    description: >-
+      Build as X.Y.Z+<label>.YYYYMMDD instead of the version in pyproject.toml, so a nightly is not
+      taken for the release; PyPI refuses such a version
+    required: false
+    default: ""
 
 runs:
   using: composite
@@ -25,8 +31,11 @@ runs:
       working-directory: ${{ inputs.working-directory }}
       env:
         LOCK: ${{ inputs.lock-file }}
+        LABEL: ${{ inputs.version-label }}
+        VERSION_SCRIPT: ${{ github.action_path }}/../version/version.py
       run: |
         missing="::error::$LOCK not found; pip-compile --generate-hashes --allow-unsafe a requirements-build.in listing build and the build backend"
         [ -f "$LOCK" ] || { echo "$missing"; exit 1; }
+        [ -z "$LABEL" ] || python "$VERSION_SCRIPT" label pyproject.toml "$LABEL.$(date -u +%Y%m%d)"
         python -m pip install --quiet --disable-pip-version-check --require-hashes --no-deps -r "$LOCK"
         python -m build --no-isolation

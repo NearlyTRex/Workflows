@@ -3,11 +3,13 @@
 Usage:
     version.py read FILE
     version.py bump FILE (patch | minor | major | X.Y.Z)
+    version.py label FILE LABEL
 
 FILE is a pyproject.toml ([project] version), package.json, CMakeLists.txt
 (project(... VERSION X.Y.Z)), or any other file holding just the version.
 bump rewrites the file in place and refuses a version that is not higher. An empty spec, as an
-action's unset input gives, bumps nothing and prints the version as it is.
+action's unset input gives, bumps nothing and prints the version as it is. label makes it
+X.Y.Z+LABEL, a Python local version, which installs over X.Y.Z and which PyPI refuses.
 """
 
 import re
@@ -75,29 +77,50 @@ def next_version(current, spec):
     return ".".join(map(str, new))
 
 
-def bump(path, spec):
-    """Rewrite the version in the file at path as next_version gives it, and return the new one."""
+def rewrite(path, change):
+    """Rewrite the version in the file at path as change gives it, and return the new one."""
     path = Path(path)
     text = path.read_text(encoding="utf-8")
     start, end = locate(path, text)
-    new = next_version(text[start:end], spec)
+    new = change(text[start:end])
     path.write_text(text[:start] + new + text[end:], encoding="utf-8")
     return new
 
 
+def bump(path, spec):
+    """Rewrite the version in the file at path as next_version gives it, and return the new one."""
+    return rewrite(path, lambda current: next_version(current, spec))
+
+
+def label(path, name):
+    """Add name to the version in the file at path, and return the new one."""
+    if not re.fullmatch(r"[A-Za-z0-9]+(\.[A-Za-z0-9]+)*", name):
+        raise VersionError(f"'{name}' is not letters and digits separated by dots")
+    return rewrite(path, lambda current: f"{current}+{name}")
+
+
+def run(argv):
+    """The version the command in argv reads or makes; None for bad usage."""
+    if len(argv) == 2 and argv[0] == "read":
+        return read(argv[1])
+    if len(argv) == 3 and argv[0] == "bump":
+        return bump(argv[1], argv[2]) if argv[2] else read(argv[1])
+    if len(argv) == 3 and argv[0] == "label":
+        return label(argv[1], argv[2])
+    return None
+
+
 def main(argv):
-    """Run read or bump and print the version; 2 for bad usage, 1 on an error."""
+    """Run the command in argv and print the version; 2 for bad usage, 1 on an error."""
     try:
-        if len(argv) == 2 and argv[0] == "read":
-            print(read(argv[1]))
-        elif len(argv) == 3 and argv[0] == "bump":
-            print(bump(argv[1], argv[2]) if argv[2] else read(argv[1]))
-        else:
-            print(str(__doc__).strip(), file=sys.stderr)
-            return 2
+        version = run(argv)
     except (OSError, VersionError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
+    if version is None:
+        print(str(__doc__).strip(), file=sys.stderr)
+        return 2
+    print(version)
     return 0
 
 

@@ -3,7 +3,7 @@
 | Workflow | Inputs (defaults) | Caller grants |
 |---|---|---|
 | `python-ci.yml` | `runs-on` (ubuntu-latest), `python-version` (3.12), `working-directory` (.), `lock-file` (requirements-dev.txt), `ruff` (true), `ruff-select` (E4,E7,E9,F), `commands`, `test-command` (pytest -q), `coverage` (true), `coverage-fail-under` (100), `shell-coverage-source`, `shell-coverage-exclude`, `shell-coverage-fail-under` (100), `shell-coverage-branch` (false), `shell-sandbox` (false), `node-version`, `js-coverage-source`, `js-coverage-exclude`, `js-coverage-fail-under` (100), `js-coverage-branch` (false), `mutation-source`, `mutation-exclude`, `mutation-test-command` (python -m pytest -x -q), `mutation-allowed` (0), `mutation-minutes` (10), `integration-command`, `integration-paths`, `integration-timeout-minutes` (20) | `contents: read` |
-| `python-build.yml` | `runs-on` (ubuntu-latest), `python-version` (3.12), `working-directory` (.), `lock-file` (requirements-build.txt), `artifact-name` (dist) | `contents: read` |
+| `python-build.yml` | `runs-on` (ubuntu-latest), `python-version` (3.12), `working-directory` (.), `lock-file` (requirements-build.txt), `artifact-name` (dist), `version-label` | `contents: read` |
 
 ## `python-ci`
 

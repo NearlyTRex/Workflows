@@ -14,11 +14,15 @@ inputs:
     description: '"true" for check to call an up-to-date nightly pending'
     required: false
     default: "false"
+  dated:
+    description: '"true" to give each nightly a tag of its own, ending in its date'
+    required: false
+    default: "false"
   title:
     required: false
     default: ""
   assets-dir:
-    description: Directory whose files publish attaches
+    description: Directory whose files publish attaches; empty for a nightly of the source alone
     required: false
     default: ""
   checksums:
@@ -53,6 +57,7 @@ runs:
         RUN: ${{ github.run_id }}-${{ github.run_attempt }}
         TAG: ${{ inputs.tag }}
         FORCE: ${{ inputs.force }}
+        DATED: ${{ inputs.dated }}
         TITLE: ${{ inputs.title }}
         ASSETS_DIR: ${{ inputs.assets-dir }}
         CHECKSUMS: ${{ inputs.checksums }}
