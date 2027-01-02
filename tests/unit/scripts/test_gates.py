@@ -119,7 +119,7 @@ def test_a_gate_finds_its_own_programs_before_any_other(tmp_path, run):
     program.parent.mkdir()
     program.write_text("#!/bin/sh\nexit 7\n")
     program.chmod(0o755)
-    command = ("bash", "-c", "ruff; test $? -eq 7")
+    command = (sys.executable, "-c", "import subprocess, sys; sys.exit(subprocess.run(['ruff']).returncode != 7)")
     assert run([gate_plan.Gate("Tests", 0, command, programs=str(program.parent))]) == 0
 
 

@@ -47,7 +47,7 @@ def test_a_failing_phase_is_marked_and_keeps_its_status(tmp_path, monkeypatch, c
 
 def test_a_signal_is_reported_as_a_shell_would(monkeypatch):
     monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
-    assert ci_phase.main(["Crash", "sh", "-c", "kill -TERM $$"]) == 128 + 15
+    assert ci_phase.main(["Crash", sys.executable, "-c", "import os, signal; os.kill(os.getpid(), signal.SIGTERM)"]) == 128 + 15
 
 
 def test_the_command_is_found_on_path(tmp_path, monkeypatch, capfd):

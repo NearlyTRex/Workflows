@@ -9,7 +9,7 @@ from script_helpers import load_script
 
 ci_mutation = load_script("actions/build-env/ci_mutation.py")
 
-pytestmark = [pytest.mark.integration, pytest.mark.requires_binary("git")]
+pytestmark = [pytest.mark.integration, pytest.mark.requires_binary("git", "true", "false")]
 
 BEFORE = "def over(a, limit):\n    return a > limit\n"
 AFTER = "def over(a, limit):\n    return a > limit + 1\n"

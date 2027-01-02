@@ -32,6 +32,7 @@ def run(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
     (tmp_path / "fake.py").write_text(FAKE)
+    monkeypatch.setattr(sanitize, "fixed_addresses", lambda: [])
 
     def run_main(*options, symbols="__asan_init ubsan __tsan_init", report="", build=0, test=0):
         return sanitize.main([*options, "--build", f"{sys.executable} fake.py build {{build}} '{symbols}' {build}",
@@ -81,7 +82,7 @@ def test_every_run_is_tried_though_one_fails(run, capfd):
 
 
 @pytest.mark.parametrize("options, failing, problem, unreached", [
-    (("--setup", "false"), {}, "the setup failed", "build build-"), ((), {"build": 3}, "the build failed", "test build-"), ((), {"test": 3}, "the tests failed", "::error"),
+    (("--setup", f"{sys.executable} -c 'raise SystemExit(1)'"), {}, "the setup failed", "build build-"), ((), {"build": 3}, "the build failed", "test build-"), ((), {"test": 3}, "the tests failed", "::error"),
 ])
 def test_a_step_that_fails_is_named_and_ends_the_run(run, capfd, options, failing, problem, unreached):
     assert run("--with", "address", *options, **failing) == 1
