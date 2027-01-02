@@ -6,7 +6,7 @@ import gate_plan
 import gates
 from git_helpers import git, repo_with
 
-pytestmark = [pytest.mark.integration, pytest.mark.requires_binary("git")]
+pytestmark = [pytest.mark.integration, pytest.mark.requires_binary("git", "bash")]
 
 
 @pytest.fixture

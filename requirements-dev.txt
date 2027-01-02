@@ -161,9 +161,9 @@ pytest==9.2.0 \
     # via
     #   -r requirements-dev.in
     #   pytest-testrex
-pytest-testrex==0.1.15 \
-    --hash=sha256:56a888f512d7ccce8954925ce6a529db51c6bc56b1c967c592a10219ab5f975d \
-    --hash=sha256:a4abfe947dbd03360170123e6bdbe59d8e76decc60504b91a10bacf06b9236dd
+pytest-testrex==0.1.21 \
+    --hash=sha256:35352131fc9caa94a9c1cf8063963c3b355965bf7a7c95678533868e7cd9d61c \
+    --hash=sha256:e4c2c96b9abf00adbf89284d78a139d4d8533d4adc3c23a498acc4c957e365fc
     # via -r requirements-dev.in
 pyyaml==6.0.5 \
     --hash=sha256:00c1e74dbc5ce2b78be70ec547d311b31b7598f8eb5b0375a5925431f7e6e71b \

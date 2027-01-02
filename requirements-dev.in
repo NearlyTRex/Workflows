@@ -5,4 +5,4 @@ pyyaml
 clang-format
 # The meta suite these tests are held to
 # with the tools its design, dependency and type rules run
-pytest-testrex[design,deps,types]>=0.1.15
+pytest-testrex[design,deps,types]>=0.1.21
